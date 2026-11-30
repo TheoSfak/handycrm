@@ -18,17 +18,17 @@
 <?php endif; ?>
 
 <!-- Project Header -->
-<div class="card mb-4 shadow-sm border-0">
-    <div class="card-body">
-        <div class="d-flex justify-content-between align-items-start mb-3">
-            <div class="flex-grow-1">
-                <div class="d-flex align-items-center mb-2">
-                    <div class="bg-primary rounded-circle p-3 me-3">
-                        <i class="fas fa-project-diagram text-white fa-2x"></i>
+<div class="card mb-3 mb-md-4 shadow-sm border-0 project-hero-card">
+    <div class="card-body p-3 p-md-4">
+        <div class="d-flex flex-column flex-lg-row justify-content-between align-items-stretch align-items-lg-start gap-3">
+            <div class="project-hero-identity flex-grow-1" style="min-width: 0;">
+                <div class="d-flex align-items-center gap-3 mb-1">
+                    <div class="bg-primary rounded-circle d-flex align-items-center justify-content-center flex-shrink-0 project-hero-icon">
+                        <i class="fas fa-project-diagram text-white"></i>
                     </div>
-                    <div>
-                        <h2 class="mb-1"><?= htmlspecialchars($project['title']) ?></h2>
-                        <div>
+                    <div style="min-width: 0;">
+                        <h2 class="project-hero-title mb-1 fw-bold text-break"><?= htmlspecialchars($project['title']) ?></h2>
+                        <div class="d-flex flex-wrap gap-1 align-items-center">
                             <?php
                             $statusLabels = [
                                 'new' => __('projects.new'),
@@ -55,40 +55,41 @@
                                 'urgent' => 'danger'
                             ];
                             ?>
-                            <span class="badge bg-<?= $statusColors[$project['status']] ?? 'secondary' ?> me-2">
-                                <i class="fas fa-circle fa-xs"></i> <?= $statusLabels[$project['status']] ?? $project['status'] ?>
+                            <span class="badge bg-<?= $statusColors[$project['status']] ?? 'secondary' ?>">
+                                <i class="fas fa-circle fa-xs me-1"></i><?= $statusLabels[$project['status']] ?? $project['status'] ?>
                             </span>
                             <span class="badge bg-<?= $priorityColors[$project['priority']] ?? 'secondary' ?>">
-                                <i class="fas fa-flag"></i> <?= $priorityLabels[$project['priority']] ?? $project['priority'] ?>
+                                <i class="fas fa-flag me-1"></i><?= $priorityLabels[$project['priority']] ?? $project['priority'] ?>
                             </span>
                         </div>
                     </div>
                 </div>
             </div>
-            <div class="text-end">
-                <!-- Contract (Word) Button -->
-                <a href="?route=/projects/contract/<?= $project['id'] ?>"
-                   class="btn btn-success mb-1 me-1"
-                   title="Λήψη Συμφωνητικού Word">
-                    <i class="fas fa-file-word"></i> Συμφωνητικό
-                </a>
 
-                <!-- Delivery Note Scanner Button -->
-                <button type="button" class="btn btn-warning mb-1 me-1 fw-semibold" onclick="openDeliveryNoteScannerModal()" title="Σάρωση Δελτίου Αποστολής από Κάμερα">
-                    <i class="fas fa-camera"></i> Δελτίο Αποστολής
+            <div class="project-hero-actions">
+                <!-- Delivery Note Scanner Button (primary quick field action) -->
+                <button type="button" class="btn btn-warning fw-semibold project-action-btn" onclick="openDeliveryNoteScannerModal()" title="Σάρωση Δελτίου Αποστολής από Κάμερα">
+                    <i class="fas fa-camera"></i><span>Δελτίο Αποστολής</span>
                 </button>
 
+                <!-- Contract (Word) Button -->
+                <a href="?route=/projects/contract/<?= $project['id'] ?>"
+                   class="btn btn-success project-action-btn"
+                   title="Λήψη Συμφωνητικού Word">
+                    <i class="fas fa-file-word"></i><span>Συμφωνητικό</span>
+                </a>
+
                 <!-- Project Report Button -->
-                <button type="button" class="btn btn-info mb-1 me-1" data-bs-toggle="modal" data-bs-target="#reportModal">
-                    <i class="fas fa-file-pdf"></i> <?= __('projects.project_report') ?>
+                <button type="button" class="btn btn-info project-action-btn" data-bs-toggle="modal" data-bs-target="#reportModal">
+                    <i class="fas fa-file-pdf"></i><span><?= __('projects.project_report') ?></span>
                 </button>
                 
                 <!-- Quick Status Change -->
-                <div class="btn-group mb-1 me-1">
-                    <button type="button" class="btn btn-success dropdown-toggle" data-bs-toggle="dropdown">
-                        <i class="fas fa-sync-alt"></i> <?= __('projects.change_status') ?>
+                <div class="btn-group project-status-group">
+                    <button type="button" class="btn btn-success dropdown-toggle project-action-btn w-100" data-bs-toggle="dropdown">
+                        <i class="fas fa-sync-alt"></i><span><?= __('projects.change_status') ?></span>
                     </button>
-                    <ul class="dropdown-menu" style="z-index: 9999;">
+                    <ul class="dropdown-menu dropdown-menu-end" style="z-index: 9999;">
                         <li>
                             <a class="dropdown-item" href="#" onclick="changeStatus('new', <?= $project['id'] ?>)">
                                 <i class="fas fa-circle text-info"></i> <?= __('projects.new') ?>
@@ -118,17 +119,17 @@
                     </ul>
                 </div>
                 
-                <a href="<?= BASE_URL ?>/projects/edit/<?= $project['id'] ?>" class="btn btn-primary mb-1">
-                    <i class="fas fa-edit"></i> <?= __('projects.edit') ?>
+                <a href="<?= BASE_URL ?>/projects/edit/<?= $project['id'] ?>" class="btn btn-primary project-action-btn">
+                    <i class="fas fa-edit"></i><span><?= __('projects.edit') ?></span>
                 </a>
-                <a href="?route=/projects" class="btn btn-outline-secondary mb-1">
-                    <i class="fas fa-arrow-left"></i> <?= __('projects.back_to_list') ?>
+                <a href="?route=/projects" class="btn btn-outline-secondary project-action-btn">
+                    <i class="fas fa-arrow-left"></i><span><?= __('projects.back_to_list') ?></span>
                 </a>
             </div>
         </div>
 
         <?php if (!empty($project['description'])): ?>
-        <div class="alert alert-light border-start border-primary border-4 mb-0">
+        <div class="alert alert-light border-start border-primary border-4 mb-0 mt-3">
             <h6 class="text-muted mb-2"><i class="fas fa-file-alt"></i> <?= __('projects.description') ?></h6>
             <p class="mb-0"><?= nl2br(htmlspecialchars($project['description'])) ?></p>
         </div>
@@ -488,6 +489,7 @@
                                 </h6>
                             </div>
                             <div class="card-body p-0">
+                                <div class="table-responsive">
                                 <table class="table table-sm table-hover mb-0">
                                     <tbody>
                                         <?php 
@@ -517,6 +519,7 @@
                                         <?php endforeach; ?>
                                     </tbody>
                                 </table>
+                                </div>
                             </div>
                             <div class="card-footer bg-light">
                                 <div class="d-flex justify-content-between align-items-center">
@@ -638,11 +641,11 @@
 
         <?php if (!empty($materialsSummary)): ?>
             <!-- Export & Delivery Note Scanner Buttons -->
-            <div class="mb-3 text-end">
-                <button type="button" class="btn btn-warning me-2 fw-semibold" onclick="openDeliveryNoteScannerModal()">
+            <div class="d-flex flex-wrap justify-content-md-end gap-2 mb-3">
+                <button type="button" class="btn btn-warning fw-semibold flex-fill flex-md-grow-0" onclick="openDeliveryNoteScannerModal()">
                     <i class="fas fa-camera me-2"></i>Σάρωση Δελτίου Αποστολής
                 </button>
-                <button onclick="exportMaterialsToCSV()" class="btn btn-success">
+                <button onclick="exportMaterialsToCSV()" class="btn btn-success flex-fill flex-md-grow-0">
                     <i class="fas fa-file-export me-2"></i>Export CSV
                 </button>
             </div>
@@ -731,17 +734,17 @@
                         <?php foreach ($materialsDetail as $index => $task): ?>
                         <div class="accordion-item">
                             <h2 class="accordion-header" id="heading<?= $index ?>">
-                                <button class="accordion-button <?= $index > 0 ? 'collapsed' : '' ?>" type="button" 
+                                <button class="accordion-button flex-wrap gap-2 <?= $index > 0 ? 'collapsed' : '' ?>" type="button" 
                                         data-bs-toggle="collapse" data-bs-target="#collapse<?= $index ?>">
-                                    <i class="fas fa-calendar-day me-2 text-primary"></i>
-                                    <strong><?= date('d/m/Y', strtotime($task['task_date'])) ?></strong>
-                                    <span class="ms-3 text-muted"><?= htmlspecialchars($task['description']) ?></span>
-                                    <span class="badge bg-primary ms-auto me-3"><?= count($task['materials']) ?> υλικά</span>
+                                    <span><i class="fas fa-calendar-day me-2 text-primary"></i><strong><?= date('d/m/Y', strtotime($task['task_date'])) ?></strong></span>
+                                    <span class="text-muted text-break flex-grow-1" style="min-width: 140px;"><?= htmlspecialchars($task['description']) ?></span>
+                                    <span class="badge bg-primary ms-auto me-2"><?= count($task['materials']) ?> υλικά</span>
                                 </button>
                             </h2>
                             <div id="collapse<?= $index ?>" class="accordion-collapse collapse <?= $index === 0 ? 'show' : '' ?>" 
                                  data-bs-parent="#materialsAccordion">
                                 <div class="accordion-body p-0">
+                                    <div class="table-responsive">
                                     <table class="table table-sm mb-0">
                                         <thead class="table-light">
                                             <tr>
@@ -764,6 +767,7 @@
                                             <?php endforeach; ?>
                                         </tbody>
                                     </table>
+                                    </div>
                                 </div>
                             </div>
                         </div>
@@ -1163,56 +1167,154 @@ document.addEventListener('DOMContentLoaded', function() {
 
 <!-- Bootstrap Tab Fix v5 - Nuclear Option -->
 <style>
-/* COMPLETE RESET - Remove ALL spacing */
-.nav-tabs {
-  margin: 0 !important;
+/* Prevent horizontal viewport scrolling on mobile while keeping sticky/dropdowns working */
+@media (max-width: 991.98px) {
+  html, body {
+    overflow-x: clip !important;
+    max-width: 100% !important;
+  }
+}
+
+.project-hero-card,
+#projectTabContent,
+#projectTabs {
+  max-width: 100%;
+}
+
+.project-hero-icon {
+  width: 54px;
+  height: 54px;
+  font-size: 1.4rem;
+}
+
+.project-hero-title {
+  font-size: 1.5rem;
+  line-height: 1.25;
+}
+
+.project-hero-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 0.45rem;
+}
+
+.project-action-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem;
+}
+
+@media (max-width: 991.98px) {
+  .project-hero-icon {
+    width: 42px;
+    height: 42px;
+    font-size: 1.1rem;
+  }
+
+  .project-hero-title {
+    font-size: 1.22rem;
+  }
+
+  .project-hero-actions {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.45rem;
+    width: 100%;
+  }
+
+  .project-action-btn,
+  .project-status-group {
+    width: 100%;
+    min-width: 0;
+  }
+
+  .project-action-btn {
+    font-size: 0.82rem;
+    padding: 0.52rem 0.45rem;
+    line-height: 1.2;
+    white-space: normal;
+    text-align: center;
+    border-radius: 0.5rem;
+  }
+}
+
+/* Responsive Tab Bar */
+#projectTabs {
+  margin: 0 0 1rem 0 !important;
   padding: 0 !important;
-  margin-bottom: 0 !important;
-  padding-bottom: 0 !important;
+  gap: 0.25rem;
 }
 
-/* Tab buttons */
-.nav-tabs .nav-link {
+#projectTabs .nav-link {
   margin-bottom: 0 !important;
 }
 
-/* Tab content container - ZERO spacing */
+@media (max-width: 767.98px) {
+  #projectTabs {
+    display: grid !important;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.4rem !important;
+    padding: 0.4rem !important;
+    background-color: #f1f5f9;
+    border: 1px solid #e2e8f0 !important;
+    border-radius: 0.75rem;
+    margin-bottom: 1rem !important;
+  }
+
+  #projectTabs .nav-item {
+    min-width: 0;
+  }
+
+  #projectTabs .nav-link {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.25rem;
+    font-size: 0.8rem;
+    font-weight: 600;
+    padding: 0.5rem 0.4rem;
+    border-radius: 0.5rem !important;
+    border: 1px solid transparent !important;
+    background: rgba(255, 255, 255, 0.55);
+    color: #475569;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  #projectTabs .nav-link i {
+    margin-right: 0.15rem !important;
+  }
+
+  #projectTabs .nav-link.active {
+    background-color: #ffffff !important;
+    color: #0d6efd !important;
+    border-color: #cbd5e1 !important;
+    box-shadow: 0 2px 6px rgba(15, 23, 42, 0.08);
+  }
+}
+
+/* Tab content container - ZERO top gap while keeping bottom space cleanly */
 .tab-content,
 #projectTabContent {
   margin: 0 !important;
   padding: 0 !important;
-  margin-top: 0 !important;
-  padding-top: 0 !important;
   border: none !important;
-  border-top: none !important;
 }
 
-/* All tab panes - ZERO spacing */
 .tab-content > .tab-pane,
 #projectTabContent > .tab-pane {
   margin: 0 !important;
   padding: 0 !important;
-  margin-top: 0 !important;
-  padding-top: 0 !important;
   border: none !important;
-  border-top: none !important;
 }
 
-/* Active tab pane - ZERO spacing */
-.tab-content > .tab-pane.active,
-#projectTabContent > .tab-pane.active {
-  margin: 0 !important;
-  padding: 0 !important;
-  margin-top: 0 !important;
-  padding-top: 0 !important;
-}
-
-/* Remove any wrapper spacing inside cards that might cause gaps */
 .card.mb-4.shadow-sm.border-0 {
-  margin-bottom: 1.5rem !important;
+  margin-bottom: 1.25rem !important;
 }
-
-/* Ensure the tab comment doesn't create spacing */
 </style>
 
 <style>

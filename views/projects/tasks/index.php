@@ -75,19 +75,19 @@ if (!isset($isTabView)) {
     <?php endif; ?>
 
     <!-- Header with Add Button -->
-    <div class="d-flex justify-content-between align-items-center mb-3">
-        <h4>
+    <div class="d-flex flex-column flex-md-row justify-content-between align-items-stretch align-items-md-center gap-2 mb-3">
+        <h4 class="mb-0">
             <i class="fas fa-list me-2"></i>Λίστα Εργασιών
         </h4>
-        <div>
-            <button type="button" class="btn btn-warning me-2 fw-semibold" onclick="openDeliveryNoteScannerModal()">
-                <i class="fas fa-camera me-2"></i>Σάρωση Δελτίου Αποστολής
+        <div class="d-flex flex-wrap gap-2">
+            <button type="button" class="btn btn-warning fw-semibold flex-fill flex-md-grow-0" onclick="openDeliveryNoteScannerModal()">
+                <i class="fas fa-camera me-1"></i>Σάρωση Δελτίου Αποστολής
             </button>
-            <a href="<?= BASE_URL ?>/projects/<?= $project['id'] ?>/tasks/export-csv" class="btn btn-success me-2">
-                <i class="fas fa-file-csv me-2"></i>Export CSV
+            <a href="<?= BASE_URL ?>/projects/<?= $project['id'] ?>/tasks/export-csv" class="btn btn-success flex-fill flex-md-grow-0">
+                <i class="fas fa-file-csv me-1"></i>Export CSV
             </a>
-            <a href="<?= BASE_URL ?>/projects/<?= $project['id'] ?>/tasks/add" class="btn btn-primary">
-                <i class="fas fa-plus me-2"></i>Νέα Εργασία
+            <a href="<?= BASE_URL ?>/projects/<?= $project['id'] ?>/tasks/add" class="btn btn-primary flex-fill flex-md-grow-0">
+                <i class="fas fa-plus me-1"></i>Νέα Εργασία
             </a>
         </div>
     </div>

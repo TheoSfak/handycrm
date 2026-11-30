@@ -1,5 +1,12 @@
 # HandyCRM - Change Log
 
+## [1.8.70] - 2026-11-30
+### Improved
+- **Mobile Redesign σελίδας Έργου (`views/projects/show.php` & `tasks/index.php`) — Μηδενικό οριζόντιο scroll**:
+  - Ανασχεδιάστηκε το Project Header ([show.php](views/projects/show.php)): σε κινητά/tablets (`< 992px`) ο τίτλος και τα badges τοποθετούνται σε πλήρες πλάτος πάνω, ενώ τα 6 κουμπιά ενεργειών στοιχίζονται από κάτω σε καθαρό **2-column responsive grid** (χωρίς να βγαίνουν έξω από την κάρτα ή να στριμώχνουν τον τίτλο).
+  - Ανασχεδιάστηκαν τα `#projectTabs` σε **2-column compact pill grid** στο mobile (`< 768px`) ώστε όλα τα tabs να φαίνονται καθαρά και ευανάγνωστα.
+  - Προστέθηκε `<div class="table-responsive">` στους πίνακες υλικών (`#materialsAccordion`) και ημερομισθίων (`#labor`), ευθυγράμμιση `flex-wrap` στα κουμπιά εργασιών ([tasks/index.php](views/projects/tasks/index.php)) και `overflow-x: clip` στο mobile viewport.
+
 ## [1.8.69] - 2026-11-30
 ### Added
 - **Υποστήριξη DeepSeek Vision API (`platform.deepseek.com`) + Επιλογή Προτεραιότητας Παρόχου (Gemini ↔ DeepSeek)**:
