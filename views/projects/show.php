@@ -73,6 +73,11 @@
                     <i class="fas fa-file-word"></i> Συμφωνητικό
                 </a>
 
+                <!-- Delivery Note Scanner Button -->
+                <button type="button" class="btn btn-warning mb-1 me-1 fw-semibold" onclick="openDeliveryNoteScannerModal()" title="Σάρωση Δελτίου Αποστολής από Κάμερα">
+                    <i class="fas fa-camera"></i> Δελτίο Αποστολής
+                </button>
+
                 <!-- Project Report Button -->
                 <button type="button" class="btn btn-info mb-1 me-1" data-bs-toggle="modal" data-bs-target="#reportModal">
                     <i class="fas fa-file-pdf"></i> <?= __('projects.project_report') ?>

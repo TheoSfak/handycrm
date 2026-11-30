@@ -1,6 +1,6 @@
 <?php
 require_once __DIR__ . '/../../classes/MaterialUnits.php';
-$dnUnits = MaterialUnits::getOptions();
+$dnUnits = MaterialUnits::all();
 $dnBaseUrl = defined('BASE_URL') ? BASE_URL : '';
 $dnCsrf = $_SESSION['csrf_token'] ?? '';
 ?>
