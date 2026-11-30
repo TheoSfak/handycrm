@@ -1021,6 +1021,8 @@ if ($currentRoute === '/' || $currentRoute === '/dashboard') {
         $controller->changeLanguage();
     } elseif ($currentRoute === '/settings/test-gemini' && $_SERVER['REQUEST_METHOD'] === 'POST') {
         $controller->testGemini();
+    } elseif ($currentRoute === '/settings/test-deepseek' && $_SERVER['REQUEST_METHOD'] === 'POST') {
+        $controller->testDeepSeek();
     } else {
         // 404 for settings
         header('HTTP/1.0 404 Not Found');

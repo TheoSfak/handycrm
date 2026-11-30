@@ -49,7 +49,10 @@ class SettingsController extends BaseController {
             'maintenance_price_2_transformers' => '600.00',
             'maintenance_price_3_transformers' => '900.00',
             'gemini_api_key' => '',
-            'gemini_model' => 'gemini-3.8-flash'
+            'gemini_model' => 'gemini-3.8-flash',
+            'deepseek_api_key' => '',
+            'deepseek_model' => 'deepseek-flash',
+            'ai_primary_provider' => 'gemini'
         ];
         
         foreach ($defaults as $key => $value) {
@@ -141,7 +144,10 @@ class SettingsController extends BaseController {
                 'work_day_start',
                 'work_day_end',
                 'gemini_api_key',
-                'gemini_model'
+                'gemini_model',
+                'deepseek_api_key',
+                'deepseek_model',
+                'ai_primary_provider'
             ];
             
             // Maintenance pricing settings (stored in smtp_settings table)
@@ -198,6 +204,21 @@ class SettingsController extends BaseController {
      * POST /settings/test-gemini
      */
     public function testGemini() {
+        $this->handleAiProviderTest('gemini');
+    }
+
+    /**
+     * AJAX endpoint to test DeepSeek API key connectivity directly from Settings page.
+     * POST /settings/test-deepseek
+     */
+    public function testDeepSeek() {
+        $this->handleAiProviderTest('deepseek');
+    }
+
+    /**
+     * Shared JSON handler for testing Gemini or DeepSeek API keys from Settings.
+     */
+    private function handleAiProviderTest(string $provider) {
         header('Content-Type: application/json; charset=utf-8');
 
         if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
@@ -212,12 +233,18 @@ class SettingsController extends BaseController {
             return;
         }
 
-        require_once __DIR__ . '/../classes/GeminiDeliveryNoteService.php';
+        if ($provider === 'deepseek') {
+            require_once __DIR__ . '/../classes/DeepSeekDeliveryNoteService.php';
+            $apiKey = trim((string)($_POST['deepseek_api_key'] ?? Settings::get('deepseek_api_key', '')));
+            $model = trim((string)($_POST['deepseek_model'] ?? DeepSeekDeliveryNoteService::getConfiguredModel()));
+            $res = DeepSeekDeliveryNoteService::testConnection($apiKey, $model);
+        } else {
+            require_once __DIR__ . '/../classes/GeminiDeliveryNoteService.php';
+            $apiKey = trim((string)($_POST['gemini_api_key'] ?? Settings::get('gemini_api_key', '')));
+            $model = trim((string)($_POST['gemini_model'] ?? GeminiDeliveryNoteService::getConfiguredModel()));
+            $res = GeminiDeliveryNoteService::testConnection($apiKey, $model);
+        }
 
-        $apiKey = trim((string)($_POST['gemini_api_key'] ?? Settings::get('gemini_api_key', '')));
-        $model = trim((string)($_POST['gemini_model'] ?? GeminiDeliveryNoteService::getConfiguredModel()));
-
-        $res = GeminiDeliveryNoteService::testConnection($apiKey, $model);
         echo json_encode($res, JSON_UNESCAPED_UNICODE);
     }
     

@@ -5,6 +5,20 @@ $dnUnits = MaterialUnits::all();
 $dnBaseUrl = defined('BASE_URL') ? BASE_URL : '';
 $dnCsrf = $_SESSION['csrf_token'] ?? '';
 $dnHasGeminiKey = trim((string)Settings::get('gemini_api_key', '')) !== '';
+$dnHasDeepSeekKey = trim((string)Settings::get('deepseek_api_key', '')) !== '';
+$dnPrimaryAi = trim((string)Settings::get('ai_primary_provider', 'gemini'));
+$dnHasAiKey = $dnHasGeminiKey || $dnHasDeepSeekKey;
+if ($dnHasGeminiKey && $dnHasDeepSeekKey) {
+    $dnBadgeLabel = ($dnPrimaryAi === 'deepseek')
+        ? 'AI Ενεργό: DeepSeek → Gemini → OCR'
+        : 'AI Ενεργό: Gemini → DeepSeek → OCR';
+} elseif ($dnHasDeepSeekKey) {
+    $dnBadgeLabel = 'DeepSeek Vision AI Ενεργό (~99% ακρίβεια + OCR Fallback)';
+} elseif ($dnHasGeminiKey) {
+    $dnBadgeLabel = 'Gemini Vision AI Ενεργό (~99% ακρίβεια + OCR Fallback)';
+} else {
+    $dnBadgeLabel = '';
+}
 ?>
 <!-- Delivery Note Scanner Modal -->
 <div class="modal fade" id="deliveryNoteScannerModal" tabindex="-1" aria-labelledby="deliveryNoteScannerLabel" aria-hidden="true">
@@ -24,11 +38,11 @@ $dnHasGeminiKey = trim((string)Settings::get('gemini_api_key', '')) !== '';
             <p class="text-muted small mb-0">
               Βγάλτε φωτογραφία ένα δελτίο αποστολής (ή επιλέξτε εικόνα / PDF). Το σύστημα αναγνωρίζει αυτόματα τα ελληνικά υλικά και τις ποσότητες με προεπιλεγμένη τιμή <strong>1,00 €</strong>.
             </p>
-            <?php if ($dnHasGeminiKey): ?>
-              <span class="badge bg-success"><i class="fas fa-magic me-1"></i>Gemini Vision AI Ενεργό (~99% ακρίβεια + OCR Fallback)</span>
+            <?php if ($dnHasAiKey): ?>
+              <span class="badge bg-success"><i class="fas fa-magic me-1"></i><?= htmlspecialchars($dnBadgeLabel) ?></span>
             <?php else: ?>
-              <a href="<?= htmlspecialchars($dnBaseUrl) ?>/?route=/settings" class="badge bg-secondary text-decoration-none" title="Προαιρετικά προσθέστε δωρεάν Google Gemini Key στις Ρυθμίσεις > Σύστημα για ~99% ακρίβεια">
-                <i class="fas fa-robot me-1"></i>Tesseract OCR (Προαιρετικό Gemini AI στις Ρυθμίσεις)
+              <a href="<?= htmlspecialchars($dnBaseUrl) ?>/?route=/settings" class="badge bg-secondary text-decoration-none" title="Προαιρετικά προσθέστε Gemini ή DeepSeek API Key στις Ρυθμίσεις > Σύστημα για ~99% ακρίβεια">
+                <i class="fas fa-robot me-1"></i>Tesseract OCR (Προαιρετικό Gemini/DeepSeek στις Ρυθμίσεις)
               </a>
             <?php endif; ?>
           </div>
@@ -211,7 +225,8 @@ document.addEventListener('DOMContentLoaded', function() {
             baseUrl: <?= json_encode($dnBaseUrl) ?>,
             csrfToken: <?= json_encode($dnCsrf) ?>,
             units: <?= json_encode($dnUnits, JSON_UNESCAPED_UNICODE) ?>,
-            hasGeminiKey: <?= json_encode($dnHasGeminiKey) ?>
+            hasGeminiKey: <?= json_encode($dnHasAiKey) ?>,
+            primaryProvider: <?= json_encode($dnPrimaryAi) ?>
         });
     }
 });

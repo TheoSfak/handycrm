@@ -415,31 +415,51 @@
                                 </div>
                             </div>
 
-                            <!-- AI / OCR Scanner Settings (Google Gemini Vision API) -->
+                            <!-- AI / OCR Scanner Settings (Google Gemini & DeepSeek Vision API) -->
                             <div class="mt-4 pt-4 border-top">
-                                <?php $hasGeminiConfigured = trim((string)($settings['gemini_api_key'] ?? '')) !== ''; ?>
+                                <?php
+                                $hasGeminiConfigured = trim((string)($settings['gemini_api_key'] ?? '')) !== '';
+                                $hasDeepSeekConfigured = trim((string)($settings['deepseek_api_key'] ?? '')) !== '';
+                                $primaryAiProvider = $settings['ai_primary_provider'] ?? 'gemini';
+                                ?>
                                 <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
                                     <h5 class="mb-0">
-                                        <i class="fas fa-magic text-primary me-1"></i> AI Αναγνώριση Δελτίων Αποστολής (Google Gemini)
+                                        <i class="fas fa-magic text-primary me-1"></i> AI Αναγνώριση Δελτίων Αποστολής (Gemini &amp; DeepSeek)
                                     </h5>
-                                    <?php if ($hasGeminiConfigured): ?>
-                                        <span class="badge bg-success"><i class="fas fa-check-circle me-1"></i>Ενεργό (~99% ακρίβεια)</span>
-                                    <?php else: ?>
-                                        <span class="badge bg-secondary"><i class="fas fa-robot me-1"></i>Μη ρυθμισμένο (Tesseract Fallback)</span>
-                                    <?php endif; ?>
+                                    <div class="d-flex gap-1 flex-wrap">
+                                        <span class="badge <?= $hasGeminiConfigured ? 'bg-success' : 'bg-secondary' ?>">
+                                            <i class="fas <?= $hasGeminiConfigured ? 'fa-check-circle' : 'fa-minus-circle' ?> me-1"></i>Gemini
+                                        </span>
+                                        <span class="badge <?= $hasDeepSeekConfigured ? 'bg-success' : 'bg-secondary' ?>">
+                                            <i class="fas <?= $hasDeepSeekConfigured ? 'fa-check-circle' : 'fa-minus-circle' ?> me-1"></i>DeepSeek
+                                        </span>
+                                    </div>
                                 </div>
 
                                 <div class="alert alert-light border small mb-3">
                                     <i class="fas fa-info-circle text-primary me-1"></i>
-                                    Για ~99% ακρίβεια ακόμα και σε τσαλακωμένα, σκοτεινά ή δύσκολα δελτία αποστολής, μπορείτε να προσθέσετε ένα <strong>εντελώς δωρεάν</strong> API key από το
-                                    <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer" class="fw-bold">Google AI Studio (aistudio.google.com)</a>
-                                    (χωρίς πιστωτική κάρτα, εκατοντάδες δωρεάν σαρώσεις την ημέρα).
-                                    Αν μείνει κενό (ή αν παρουσιαστεί σφάλμα/όριο), το σύστημα χρησιμοποιεί αυτόματα το ενσωματωμένο <strong>Tesseract OCR</strong>.
+                                    Μπορείτε να ρυθμίσετε <strong>Google Gemini</strong> (<a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer" class="fw-bold">aistudio.google.com</a>)
+                                    ή/και <strong>DeepSeek Vision</strong> (<a href="https://platform.deepseek.com/api_keys" target="_blank" rel="noopener noreferrer" class="fw-bold">platform.deepseek.com/api_keys</a>).
+                                    Αν ο πρώτος επιλεγμένος πάροχος αποτύχει (π.χ. 503/429/όριο), το CRM μεταβαίνει αυτόματα στον δεύτερο AI πάροχο και, αν αποτύχουν όλοι, στο τοπικό <strong>Tesseract OCR</strong>.
                                 </div>
 
-                                <div class="row">
-                                    <div class="col-md-7 mb-3">
-                                        <label for="gemini_api_key" class="form-label">Google Gemini API Key (Προαιρετικό)</label>
+                                <!-- Priority Selector -->
+                                <div class="row mb-3">
+                                    <div class="col-md-6">
+                                        <label for="ai_primary_provider" class="form-label fw-bold">
+                                            <i class="fas fa-sort-amount-down text-primary me-1"></i>Πρώτος AI Πάροχος (Προτεραιότητα)
+                                        </label>
+                                        <select class="form-select" id="ai_primary_provider" name="ai_primary_provider">
+                                            <option value="gemini" <?= $primaryAiProvider !== 'deepseek' ? 'selected' : '' ?>>1ος: Google Gemini → (Fallback: DeepSeek → Tesseract)</option>
+                                            <option value="deepseek" <?= $primaryAiProvider === 'deepseek' ? 'selected' : '' ?>>1ος: DeepSeek Vision → (Fallback: Gemini → Tesseract)</option>
+                                        </select>
+                                    </div>
+                                </div>
+
+                                <!-- Google Gemini -->
+                                <div class="row border rounded p-2 pt-3 mb-3 bg-light">
+                                    <div class="col-md-7 mb-2">
+                                        <label for="gemini_api_key" class="form-label fw-semibold">Google Gemini API Key</label>
                                         <div class="input-group">
                                             <input type="password" class="form-control font-monospace" id="gemini_api_key" name="gemini_api_key"
                                                    value="<?= htmlspecialchars($settings['gemini_api_key'] ?? '') ?>"
@@ -447,26 +467,52 @@
                                             <button type="button" class="btn btn-outline-secondary" id="toggleGeminiKeyBtn" title="Εμφάνιση / Απόκρυψη Key">
                                                 <i class="fas fa-eye"></i>
                                             </button>
-                                            <button type="button" class="btn btn-outline-primary" id="testGeminiKeyBtn" title="Έλεγχος αν το key λειτουργεί">
+                                            <button type="button" class="btn btn-outline-primary" id="testGeminiKeyBtn" title="Έλεγχος σύνδεσης Gemini">
                                                 <i class="fas fa-vial me-1"></i>Δοκιμή
                                             </button>
                                         </div>
                                         <div id="geminiTestResult" class="small mt-1 d-none"></div>
-                                        <small class="text-muted">Αποθηκεύεται ασφαλώς στη βάση δεδομένων του CRM (μην ξεχάσετε να πατήσετε Αποθήκευση στο κάτω μέρος).</small>
                                     </div>
-                                    <div class="col-md-5 mb-3">
-                                        <label for="gemini_model" class="form-label">Μοντέλο Gemini</label>
+                                    <div class="col-md-5 mb-2">
+                                        <label for="gemini_model" class="form-label fw-semibold">Μοντέλο Gemini</label>
                                         <?php $selectedGeminiModel = $settings['gemini_model'] ?? 'gemini-3.8-flash'; ?>
                                         <select class="form-select" id="gemini_model" name="gemini_model">
-                                            <option value="gemini-3.8-flash" <?= $selectedGeminiModel === 'gemini-3.8-flash' ? 'selected' : '' ?>>gemini-3.8-flash (Προτεινόμενο — Υψηλότερη ακρίβεια)</option>
-                                            <option value="gemini-3.8-flash-lite" <?= $selectedGeminiModel === 'gemini-3.8-flash-lite' ? 'selected' : '' ?>>gemini-3.8-flash-lite (Πολύ γρήγορο / Λιγότερος φόρτος)</option>
-                                            <option value="gemini-flash-latest" <?= $selectedGeminiModel === 'gemini-flash-latest' ? 'selected' : '' ?>>gemini-flash-latest (Αυτόματα το νεότερο Flash)</option>
-                                            <option value="gemini-flash-lite-latest" <?= $selectedGeminiModel === 'gemini-flash-lite-latest' ? 'selected' : '' ?>>gemini-flash-lite-latest (Αυτόματα το νεότερο Flash Lite)</option>
+                                            <option value="gemini-3.8-flash" <?= $selectedGeminiModel === 'gemini-3.8-flash' ? 'selected' : '' ?>>gemini-3.8-flash (Προτεινόμενο)</option>
+                                            <option value="gemini-3.8-flash-lite" <?= $selectedGeminiModel === 'gemini-3.8-flash-lite' ? 'selected' : '' ?>>gemini-3.8-flash-lite (Πολύ γρήγορο)</option>
+                                            <option value="gemini-flash-latest" <?= $selectedGeminiModel === 'gemini-flash-latest' ? 'selected' : '' ?>>gemini-flash-latest (Νεότερο Flash)</option>
+                                            <option value="gemini-flash-lite-latest" <?= $selectedGeminiModel === 'gemini-flash-lite-latest' ? 'selected' : '' ?>>gemini-flash-lite-latest (Νεότερο Lite)</option>
                                             <option value="gemini-2.5-flash" <?= $selectedGeminiModel === 'gemini-2.5-flash' ? 'selected' : '' ?>>gemini-2.5-flash (Παλαιότεροι λογαριασμοί)</option>
                                             <option value="gemini-2.0-flash" <?= $selectedGeminiModel === 'gemini-2.0-flash' ? 'selected' : '' ?>>gemini-2.0-flash (Παλαιότερο)</option>
                                         </select>
-                                        <small class="text-muted">Σε προσωρινό φόρτο (503) ή απόσυρση μοντέλου, γίνεται αυτόματη μετάβαση στο επόμενο διαθέσιμο Flash.</small>
                                     </div>
+                                </div>
+
+                                <!-- DeepSeek Vision -->
+                                <div class="row border rounded p-2 pt-3 bg-light">
+                                    <div class="col-md-7 mb-2">
+                                        <label for="deepseek_api_key" class="form-label fw-semibold">DeepSeek API Key</label>
+                                        <div class="input-group">
+                                            <input type="password" class="form-control font-monospace" id="deepseek_api_key" name="deepseek_api_key"
+                                                   value="<?= htmlspecialchars($settings['deepseek_api_key'] ?? '') ?>"
+                                                   placeholder="sk-..." autocomplete="off">
+                                            <button type="button" class="btn btn-outline-secondary" id="toggleDeepSeekKeyBtn" title="Εμφάνιση / Απόκρυψη Key">
+                                                <i class="fas fa-eye"></i>
+                                            </button>
+                                            <button type="button" class="btn btn-outline-primary" id="testDeepSeekKeyBtn" title="Έλεγχος σύνδεσης DeepSeek">
+                                                <i class="fas fa-vial me-1"></i>Δοκιμή
+                                            </button>
+                                        </div>
+                                        <div id="deepseekTestResult" class="small mt-1 d-none"></div>
+                                    </div>
+                                    <div class="col-md-5 mb-2">
+                                        <label for="deepseek_model" class="form-label fw-semibold">Μοντέλο DeepSeek (Vision)</label>
+                                        <?php $selectedDeepSeekModel = $settings['deepseek_model'] ?? 'deepseek-flash'; ?>
+                                        <select class="form-select" id="deepseek_model" name="deepseek_model">
+                                            <option value="deepseek-flash" <?= $selectedDeepSeekModel === 'deepseek-flash' ? 'selected' : '' ?>>deepseek-flash (Προτεινόμενο Vision)</option>
+                                            <option value="deepseek-v4-flash-vision-exp" <?= $selectedDeepSeekModel === 'deepseek-v4-flash-vision-exp' ? 'selected' : '' ?>>deepseek-v4-flash-vision-exp</option>
+                                        </select>
+                                    </div>
+                                    <small class="text-muted mt-1">Όλα τα keys αποθηκεύονται ασφαλώς στον server/βάση (πατήστε Αποθήκευση στο κάτω μέρος μετά την αλλαγή).</small>
                                 </div>
                             </div>
                         </div>
@@ -673,58 +719,84 @@ document.addEventListener('DOMContentLoaded', function() {
         updateWorkDayHours();
     }
 
-    // Gemini API key visibility toggle & live test
-    const toggleGeminiBtn = document.getElementById('toggleGeminiKeyBtn');
-    const geminiKeyInput = document.getElementById('gemini_api_key');
-    const geminiModelSelect = document.getElementById('gemini_model');
-    const testGeminiBtn = document.getElementById('testGeminiKeyBtn');
-    const testGeminiResult = document.getElementById('geminiTestResult');
+    // Shared wire-up for AI API key toggle & live test (Gemini & DeepSeek)
+    function wireAiKeyControls(opts) {
+        const keyInput = document.getElementById(opts.inputId);
+        const toggleBtn = document.getElementById(opts.toggleBtnId);
+        const modelSelect = document.getElementById(opts.modelId);
+        const testBtn = document.getElementById(opts.testBtnId);
+        const resultEl = document.getElementById(opts.resultId);
 
-    if (toggleGeminiBtn && geminiKeyInput) {
-        toggleGeminiBtn.addEventListener('click', function() {
-            const isHidden = geminiKeyInput.type === 'password';
-            geminiKeyInput.type = isHidden ? 'text' : 'password';
-            const icon = toggleGeminiBtn.querySelector('i');
-            if (icon) {
-                icon.className = isHidden ? 'fas fa-eye-slash' : 'fas fa-eye';
-            }
-        });
+        if (toggleBtn && keyInput) {
+            toggleBtn.addEventListener('click', function() {
+                const isHidden = keyInput.type === 'password';
+                keyInput.type = isHidden ? 'text' : 'password';
+                const icon = toggleBtn.querySelector('i');
+                if (icon) icon.className = isHidden ? 'fas fa-eye-slash' : 'fas fa-eye';
+            });
+        }
+
+        if (testBtn && resultEl) {
+            testBtn.addEventListener('click', async function() {
+                const keyVal = keyInput ? keyInput.value.trim() : '';
+                const modelVal = modelSelect ? modelSelect.value : opts.defaultModel;
+                const csrfInput = document.querySelector('#settingsForm input[name="<?= CSRF_TOKEN_NAME ?>"]');
+
+                testBtn.disabled = true;
+                testBtn.innerHTML = '<i class="fas fa-spinner fa-spin me-1"></i>Έλεγχος...';
+                resultEl.classList.remove('d-none', 'text-success', 'text-danger');
+                resultEl.classList.add('text-muted');
+                resultEl.textContent = 'Σύνδεση με ' + opts.label + '...';
+
+                try {
+                    const fd = new FormData();
+                    fd.append(opts.keyField, keyVal);
+                    fd.append(opts.modelField, modelVal);
+                    if (csrfInput) fd.append(csrfInput.name, csrfInput.value);
+
+                    const resp = await fetch(opts.endpoint, { method: 'POST', body: fd });
+                    const data = await resp.json();
+
+                    resultEl.classList.remove('text-muted');
+                    resultEl.classList.add(data && data.success ? 'text-success' : 'text-danger');
+                    resultEl.innerHTML = (data && data.success ? '<i class="fas fa-check-circle me-1"></i>' : '<i class="fas fa-times-circle me-1"></i>') +
+                        ((data && data.message) ? data.message : 'Άγνωστη απόκριση');
+                } catch (err) {
+                    resultEl.classList.remove('text-muted');
+                    resultEl.classList.add('text-danger');
+                    resultEl.textContent = 'Σφάλμα δικτύου: ' + (err.message || err);
+                } finally {
+                    testBtn.disabled = false;
+                    testBtn.innerHTML = '<i class="fas fa-vial me-1"></i>Δοκιμή';
+                }
+            });
+        }
     }
 
-    if (testGeminiBtn && testGeminiResult) {
-        testGeminiBtn.addEventListener('click', async function() {
-            const keyVal = geminiKeyInput ? geminiKeyInput.value.trim() : '';
-            const modelVal = geminiModelSelect ? geminiModelSelect.value : 'gemini-2.5-flash';
-            const csrfInput = document.querySelector('#settingsForm input[name="<?= CSRF_TOKEN_NAME ?>"]');
+    wireAiKeyControls({
+        label: 'Google Gemini API',
+        inputId: 'gemini_api_key',
+        toggleBtnId: 'toggleGeminiKeyBtn',
+        modelId: 'gemini_model',
+        testBtnId: 'testGeminiKeyBtn',
+        resultId: 'geminiTestResult',
+        keyField: 'gemini_api_key',
+        modelField: 'gemini_model',
+        defaultModel: 'gemini-3.8-flash',
+        endpoint: '<?= BASE_URL ?>/?route=/settings/test-gemini'
+    });
 
-            testGeminiBtn.disabled = true;
-            testGeminiBtn.innerHTML = '<i class="fas fa-spinner fa-spin me-1"></i>Έλεγχος...';
-            testGeminiResult.classList.remove('d-none', 'text-success', 'text-danger');
-            testGeminiResult.classList.add('text-muted');
-            testGeminiResult.textContent = 'Σύνδεση με Google Gemini API...';
-
-            try {
-                const fd = new FormData();
-                fd.append('gemini_api_key', keyVal);
-                fd.append('gemini_model', modelVal);
-                if (csrfInput) fd.append(csrfInput.name, csrfInput.value);
-
-                const resp = await fetch('<?= BASE_URL ?>/?route=/settings/test-gemini', { method: 'POST', body: fd });
-                const data = await resp.json();
-
-                testGeminiResult.classList.remove('text-muted');
-                testGeminiResult.classList.add(data && data.success ? 'text-success' : 'text-danger');
-                testGeminiResult.innerHTML = (data && data.success ? '<i class="fas fa-check-circle me-1"></i>' : '<i class="fas fa-times-circle me-1"></i>') +
-                    ((data && data.message) ? data.message : 'Άγνωστη απόκριση');
-            } catch (err) {
-                testGeminiResult.classList.remove('text-muted');
-                testGeminiResult.classList.add('text-danger');
-                testGeminiResult.textContent = 'Σφάλμα δικτύου: ' + (err.message || err);
-            } finally {
-                testGeminiBtn.disabled = false;
-                testGeminiBtn.innerHTML = '<i class="fas fa-vial me-1"></i>Δοκιμή';
-            }
-        });
-    }
+    wireAiKeyControls({
+        label: 'DeepSeek API',
+        inputId: 'deepseek_api_key',
+        toggleBtnId: 'toggleDeepSeekKeyBtn',
+        modelId: 'deepseek_model',
+        testBtnId: 'testDeepSeekKeyBtn',
+        resultId: 'deepseekTestResult',
+        keyField: 'deepseek_api_key',
+        modelField: 'deepseek_model',
+        defaultModel: 'deepseek-flash',
+        endpoint: '<?= BASE_URL ?>/?route=/settings/test-deepseek'
+    });
 });
 </script>

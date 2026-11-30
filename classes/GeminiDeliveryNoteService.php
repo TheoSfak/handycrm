@@ -521,7 +521,15 @@ PROMPT;
             ];
         }
 
-        $cleanJson = preg_replace('/^```(?:json)?\s*|\s*```$/iu', '', $rawText);
+        return self::normalizeStructuredPayload($rawText, 'gemini', $model);
+    }
+
+    /**
+     * Parse raw JSON text returned by any Vision LLM (Gemini or DeepSeek) into CRM-ready material lines.
+     */
+    public static function normalizeStructuredPayload(string $rawText, string $engine, string $model): array
+    {
+        $cleanJson = preg_replace('/^```(?:json)?\s*|\s*```$/iu', '', trim($rawText));
         $structured = json_decode(trim((string)$cleanJson), true);
 
         if (!is_array($structured)) {
@@ -534,7 +542,7 @@ PROMPT;
             return [
                 'success' => false,
                 'fallback' => true,
-                'error' => 'Δεν βρέθηκε έγκυρη λίστα υλικών στην απόκριση Gemini.',
+                'error' => 'Δεν βρέθηκε έγκυρη λίστα υλικών στην απόκριση AI (' . $engine . ').',
             ];
         }
 
@@ -572,13 +580,13 @@ PROMPT;
             return [
                 'success' => false,
                 'fallback' => true,
-                'error' => 'Το Gemini AI δεν εντόπισε υλικά στη φωτογραφία.',
+                'error' => 'Το AI (' . $engine . ') δεν εντόπισε υλικά στη φωτογραφία.',
             ];
         }
 
         return [
             'success' => true,
-            'engine' => 'gemini',
+            'engine' => $engine,
             'model' => $model,
             'items' => $items,
             'raw_text' => implode("\n", $rawLines),

@@ -1211,12 +1211,17 @@ class ProjectTasksController extends BaseController {
         }
 
         require_once __DIR__ . '/../classes/GeminiDeliveryNoteService.php';
+        require_once __DIR__ . '/../classes/DeepSeekDeliveryNoteService.php';
+        require_once __DIR__ . '/../models/Settings.php';
 
-        if (!GeminiDeliveryNoteService::isConfigured()) {
+        $hasGemini = GeminiDeliveryNoteService::isConfigured();
+        $hasDeepSeek = DeepSeekDeliveryNoteService::isConfigured();
+
+        if (!$hasGemini && !$hasDeepSeek) {
             echo json_encode([
                 'success' => false,
                 'fallback' => true,
-                'message' => 'Δεν έχει ρυθμιστεί Google Gemini API key.'
+                'message' => 'Δεν έχει ρυθμιστεί Gemini ή DeepSeek API key.'
             ]);
             return;
         }
@@ -1276,16 +1281,40 @@ class ProjectTasksController extends BaseController {
             return;
         }
 
-        $result = GeminiDeliveryNoteService::scanBinaryContent($binary, $mimeType);
-        if (!empty($result['success'])) {
-            echo json_encode($result, JSON_UNESCAPED_UNICODE);
-            return;
+        $primary = trim((string)Settings::get('ai_primary_provider', 'gemini'));
+        $providerOrder = ($primary === 'deepseek') ? ['deepseek', 'gemini'] : ['gemini', 'deepseek'];
+
+        $attemptErrors = [];
+        foreach ($providerOrder as $provider) {
+            if ($provider === 'deepseek') {
+                if (!$hasDeepSeek) {
+                    continue;
+                }
+                $res = DeepSeekDeliveryNoteService::scanBinaryContent($binary, $mimeType);
+                $label = 'DeepSeek';
+            } else {
+                if (!$hasGemini) {
+                    continue;
+                }
+                $res = GeminiDeliveryNoteService::scanBinaryContent($binary, $mimeType);
+                $label = 'Gemini';
+            }
+
+            if (!empty($res['success'])) {
+                if (!empty($attemptErrors)) {
+                    $res['fallback_from_error'] = implode(' | ', $attemptErrors);
+                }
+                echo json_encode($res, JSON_UNESCAPED_UNICODE);
+                return;
+            }
+
+            $attemptErrors[] = $label . ': ' . ($res['error'] ?? 'Αποτυχία');
         }
 
         echo json_encode([
             'success' => false,
-            'fallback' => !empty($result['fallback']),
-            'message' => $result['error'] ?? 'Αποτυχία Gemini AI.'
+            'fallback' => true,
+            'message' => !empty($attemptErrors) ? implode(' | ', $attemptErrors) : 'Αποτυχία AI αναγνώρισης.'
         ], JSON_UNESCAPED_UNICODE);
     }
 

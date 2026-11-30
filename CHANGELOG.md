@@ -1,5 +1,12 @@
 # HandyCRM - Change Log
 
+## [1.8.69] - 2026-11-30
+### Added
+- **Υποστήριξη DeepSeek Vision API (`platform.deepseek.com`) + Επιλογή Προτεραιότητας Παρόχου (Gemini ↔ DeepSeek)**:
+  - Δημιουργήθηκε το [DeepSeekDeliveryNoteService.php](classes/DeepSeekDeliveryNoteService.php) (`deepseek-flash` / `deepseek-v4-flash-vision-exp` μέσω `https://api.deepseek.com/chat/completions`) με κοινό parser ελληνικών δελτίων (`normalizeStructuredPayload`), κουμπί **«Δοκιμή»** (`/settings/test-deepseek`) και failover μοντέλων.
+  - Στις **Ρυθμίσεις → Σύστημα** ([views/settings/index.php](views/settings/index.php), [SettingsController.php](controllers/SettingsController.php)) προστέθηκε το πεδίο **`DeepSeek API Key`**, η επιλογή **`DeepSeek Model`** και η ρύθμιση **`Πρώτος AI Πάροχος (Προτεραιότητα)`** (`ai_primary_provider`: `Google Gemini πρώτο` ή `DeepSeek Vision πρώτο`).
+  - Στο endpoint `scan-delivery-note-ai` ([ProjectTasksController.php](controllers/ProjectTasksController.php)) εκτελείται πρώτα ο επιλεγμένος πάροχος και αν αποτύχει (π.χ. 503/429/όριο), μεταβαίνει αυτόματα στον δεύτερο AI πάροχο και τελικά στο τοπικό **Tesseract OCR**.
+
 ## [1.8.68] - 2026-11-30
 ### Fixed
 - **Αυτόματη εναλλαγή μοντέλου & επανάληψη (failover/backoff) σε προσωρινό φόρτο `HTTP 503` / `429`**:

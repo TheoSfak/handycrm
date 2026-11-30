@@ -936,7 +936,7 @@
 
         let geminiFallbackReason = '';
         if (currentConfig && currentConfig.hasGeminiKey) {
-            setOcrProgress(true, 'Αναγνώριση με Google Gemini Vision AI (~99% ακρίβεια)...', 25);
+            setOcrProgress(true, 'Αναγνώριση με AI Vision (~99% ακρίβεια)...', 25);
             try {
                 const colorCanvas = renderColorCanvasForAi(currentImageEl, currentRotation, currentCropRect);
                 const previewImg = document.getElementById('dnPreviewThumb');
@@ -957,19 +957,23 @@
                 if (uploadPayload) {
                     const aiRes = await tryGeminiScan(uploadPayload, uploadName);
                     if (aiRes.success && aiRes.items.length > 0) {
+                        const engineLabel = aiRes.engine === 'deepseek' ? 'DeepSeek Vision AI' : 'Gemini Vision AI';
                         const modelLabel = aiRes.model ? ` (${escapeHtml(aiRes.model)})` : '';
+                        const failoverNote = aiRes.fallback_from_error
+                            ? `<br><span class="small text-muted"><i class="fas fa-exchange-alt me-1"></i>Εναλλαγή έπειτα από: ${escapeHtml(aiRes.fallback_from_error)}</span>`
+                            : '';
                         await applyParsedItemsToStep2(
                             aiRes.items,
                             aiRes.raw_text || '',
-                            `<i class="fas fa-magic me-1"></i><strong>Gemini Vision AI${modelLabel}</strong>: Αναγνωρίστηκαν <strong>${aiRes.items.length}</strong> υλικά (τιμή <strong>1,00 €</strong>). Ελέγξτε αν χρειάζεται και επιλέξτε ημέρα.`,
+                            `<i class="fas fa-magic me-1"></i><strong>${engineLabel}${modelLabel}</strong>: Αναγνωρίστηκαν <strong>${aiRes.items.length}</strong> υλικά (τιμή <strong>1,00 €</strong>). Ελέγξτε αν χρειάζεται και επιλέξτε ημέρα.${failoverNote}`,
                             'alert alert-success py-2 small mb-3'
                         );
                         return;
                     }
-                    geminiFallbackReason = aiRes.message || 'Αδυναμία ανάγνωσης από Gemini API';
+                    geminiFallbackReason = aiRes.message || 'Αδυναμία ανάγνωσης από AI API';
                 }
             } catch (aiErr) {
-                geminiFallbackReason = aiErr.message || 'Σφάλμα επικοινωνίας με Gemini API';
+                geminiFallbackReason = aiErr.message || 'Σφάλμα επικοινωνίας με AI API';
             }
         }
 
@@ -1009,7 +1013,7 @@
             }
 
             if (geminiFallbackReason) {
-                const warnBanner = `<i class="fas fa-exclamation-triangle me-1"></i><strong>Αποτυχία Gemini AI:</strong> ${escapeHtml(geminiFallbackReason)}.<br><span class="small">Έγινε εναλλαγή στο τοπικό <strong>Tesseract OCR</strong> (εντοπίστηκαν ${parsed.length} υλικά με χαμηλότερη ακρίβεια). Ελέγξτε το key στις Ρυθμίσεις → Σύστημα → Δοκιμή.</span>`;
+                const warnBanner = `<i class="fas fa-exclamation-triangle me-1"></i><strong>Αποτυχία AI:</strong> ${escapeHtml(geminiFallbackReason)}.<br><span class="small">Έγινε εναλλαγή στο τοπικό <strong>Tesseract OCR</strong> (εντοπίστηκαν ${parsed.length} υλικά με χαμηλότερη ακρίβεια). Ελέγξτε τα keys στις Ρυθμίσεις → Σύστημα → Δοκιμή.</span>`;
                 await applyParsedItemsToStep2(
                     parsed,
                     (res && res.data && res.data.text) ? res.data.text : '',
