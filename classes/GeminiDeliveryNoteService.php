@@ -35,6 +35,67 @@ class GeminiDeliveryNoteService
     }
 
     /**
+     * Parse a European/Greek or US quantity string (e.g. "300,00", "1.250,50", "12,5") safely into float.
+     * Avoids turning "300,00" into 30000.
+     */
+    public static function parseQuantityValue($rawQty): float
+    {
+        if (is_int($rawQty) || is_float($rawQty)) {
+            $val = (float)$rawQty;
+            return $val > 0 ? round($val, 3) : 1.0;
+        }
+
+        $str = trim((string)$rawQty);
+        if ($str === '') {
+            return 1.0;
+        }
+
+        // Guard against OCR/model dropping comma between integer and trailing ",00": e.g. "300 00" -> "300.00"
+        if (preg_match('/^(\d+)\s+(0{1,3})$/', $str, $m)) {
+            $val = (float)$m[1];
+            return $val > 0 ? round($val, 3) : 1.0;
+        }
+
+        // Keep only digits, separators, and minus
+        $clean = preg_replace('/[^\d.,-]/', '', str_replace(' ', '', $str));
+        if ($clean === '' || $clean === '-') {
+            return 1.0;
+        }
+
+        $hasComma = strpos($clean, ',') !== false;
+        $hasDot = strpos($clean, '.') !== false;
+
+        if ($hasComma && $hasDot) {
+            $lastComma = strrpos($clean, ',');
+            $lastDot = strrpos($clean, '.');
+            if ($lastComma > $lastDot) {
+                // European thousands + decimal comma: "1.300,50" -> "1300.50"
+                $clean = str_replace('.', '', $clean);
+                $clean = str_replace(',', '.', $clean);
+            } else {
+                // US thousands + decimal dot: "1,300.50" -> "1300.50"
+                $clean = str_replace(',', '', $clean);
+            }
+        } elseif ($hasComma) {
+            // Single or European decimal comma: "300,00" -> "300.00", "12,5" -> "12.5"
+            $parts = explode(',', $clean);
+            if (count($parts) === 2) {
+                $clean = $parts[0] . '.' . $parts[1];
+            } else {
+                $clean = str_replace(',', '', $clean);
+            }
+        } elseif ($hasDot) {
+            // Multiple dots (e.g. "1.200.000") are thousands separators
+            if (substr_count($clean, '.') > 1) {
+                $clean = str_replace('.', '', $clean);
+            }
+        }
+
+        $val = (float)$clean;
+        return $val > 0 ? round($val, 3) : 1.0;
+    }
+
+    /**
      * Build the prompt tailored for Greek Delivery Notes (Δελτία Αποστολής).
      */
     public static function buildPrompt(): string
@@ -43,23 +104,79 @@ class GeminiDeliveryNoteService
 
         return <<<PROMPT
 Είσαι εξειδικευμένος αναγνώστης ελληνικών παραστατικών (Δελτίο Αποστολής, Τιμολόγιο - Δελτίο Αποστολής).
-Εξήγαγε ΜΟΝΟ τη λίστα των υλικών / προϊόντων και τις ποσότητές τους από την εικόνα/PDF του παραστατικού.
+Εξήγαγε ΟΛΕΣ ανεξαιρέτως τις γραμμές υλικών / προϊόντων από τον πίνακα ειδών της εικόνας ή του PDF.
 
-ΚΑΝΟΝΕΣ ΑΝΑΓΝΩΣΗΣ ΠΙΝΑΚΑ:
-1. Κάθε γραμμή υλικού συνήθως ξεκινά στα αριστερά με έναν κωδικό προϊόντος (π.χ. 001234, EL-450, 102030). Ο επόμενος κωδικός προϊόντος σηματοδοτεί την έναρξη του επόμενου υλικού.
-2. Η περιγραφή ενός υλικού μπορεί να εκτείνεται σε 2 ή 3 συνεχόμενες γραμμές. Ένωσε όλες τις γραμμές περιγραφής του ίδιου υλικού σε ΕΝΑ καθαρό κείμενο στο πεδίο "name" (με ενιαία κενά, χωρίς αλλαγές γραμμής).
-3. ΜΗΝ συμπεριλάβεις στο "name" τον κωδικό προϊόντος (εκτός αν αποτελεί αναπόσπαστο κωδικό μοντέλου μέσα στην περιγραφή), τις ποσότητες, τις τιμές μονάδας, τις εκπτώσεις, το ΦΠΑ ή τα σύνολα.
-4. Αγνόησε ΕΝΤΕΛΩΣ: στοιχεία εκδότη/παραλήπτη, ΑΦΜ, ΔΟΥ, ΓΕΜΗ, τηλέφωνα, IBAN, διευθύνσεις, ημερομηνίες, σκοπό διακίνησης, πινακίδες, κεφαλίδες στηλών (Περιγραφή, Ποσότητα, Μ.Μ., Τιμή, Αξία), υποσύνολα, ΦΠΑ, γενικό σύνολο, σύνολο ποσοτήτων, ΜΑΡΚ / ΑΑΔΕ / myDATA / QR και υπογραφές.
-5. Για το πεδίο "quantity": δώσε θετικό δεκαδικό αριθμό (μετατρέποντας το ελληνικό κόμμα σε τελεία, π.χ. 2,5 -> 2.5). Αν δεν φαίνεται καθαρά ποσότητα, βάλε 1.
-6. Για το πεδίο "unit": επίλεξε την πιο ταιριαστή μονάδα μέτρησης ΜΟΝΟ από τις εξής: [{$allowedUnits}]. (π.χ. ΤΜΧ/ΤΕΜ/ΤΕΜΑΧΙΑ -> τεμ, ΜΕΤΡΑ/Μ/M -> μ, ΚΙΛΑ/KG -> κιλά, ΣΑΚΙΑ -> σακί, ΚΟΥΤΙΑ -> κουτί, ΡΟΛΑ -> ρολό, ΣΕΤ -> σετ). Αν δεν αναφέρεται μονάδα, βάλε "τεμ".
+ΠΟΛΥ ΣΗΜΑΝΤΙΚΟΙ ΚΑΝΟΝΕΣ ΑΚΡΙΒΕΙΑΣ:
+1. ΣΑΡΩΣΕ ΚΑΘΕ ΚΩΔΙΚΟ ΠΡΟΪΟΝΤΟΣ: Συνήθως κάθε υλικό ξεκινά αριστερά με έναν κωδικό είδους (π.χ. 001234, EL-450, ΑΒ12). Αν υπάρχουν 5 (ή Ν) γραμμές/κωδικοί στον πίνακα, ΠΡΕΠΕΙ να επιστρέψεις ΚΑΙ τις 5 (όλες από την πρώτη μέχρι την τελευταία) — μην παραλείψεις καμία γραμμή! Κατέγραψε τον κωδικό στο "product_code".
+2. ΠΟΛΥΓΡΑΜΜΙΚΕΣ ΠΕΡΙΓΡΑΦΕΣ: Αν η περιγραφή ενός υλικού συνεχίζεται σε 2η ή 3η γραμμή κάτω από την πρώτη γραμμή (χωρίς νέο κωδικό προϊόντος στα αριστερά), ένωσε τες σε ΕΝΑ πλήρες, σωστό ελληνικό κείμενο στο πεδίο "name". Διόρθωσε σωστά τα ελληνικά γράμματα (π.χ. ΚΑΛΩΔΙΟ, ΠΡΙΖΑ, ΣΩΛΗΝΑΣ, ΠΙΝΑΚΑΣ, ΑΣΦΑΛΕΙΑ) όπως αναγράφονται. Μην βάλεις μέσα στο "name" κωδικούς παραγγελίας, ποσότητες, τιμές, ΦΠΑ ή σύνολα.
+3. ΠΡΟΣΟΧΗ ΣΤΙΣ ΠΟΣΟΤΗΤΕΣ ("quantity_text"): Στα ελληνικά παραστατικά οι ποσότητες γράφονται συχνά με κόμμα και δύο δεκαδικά, π.χ. "300,00" (= 300), "5,00" (= 5), "12,50" (= 12.5). Αντέγραψε ΑΚΡΙΒΩΣ την ποσότητα ως κείμενο όπως τυπώθηκε (με το κόμμα της, π.χ. "300,00") στο πεδίο "quantity_text". ΜΗΝ παραλείψεις ποτέ το κόμμα (μην μετατρέπεις το 300,00 σε 30000!). Μην μπερδεύεις τη στήλη Ποσότητα με Τιμή Μονάδας, Έκπτωση, ΦΠΑ ή Αξία.
+4. ΜΟΝΑΔΑ ΜΕΤΡΗΣΗΣ ("unit"): Διάλεξε ΜΟΝΟ από: [{$allowedUnits}] (π.χ. ΤΜΧ/ΤΕΜ/ΤΕΜΑΧΙΑ -> τεμ, ΜΕΤΡΑ/Μ/M -> μ, ΚΙΛΑ/KG -> κιλά, ΣΑΚΙΑ -> σακί, ΚΟΥΤΙΑ -> κουτί, ΡΟΛΑ -> ρολό, ΣΕΤ -> σετ). Αν δεν υπάρχει, βάλε "τεμ".
+5. ΑΓΝΟΗΣΕ ΤΕΛΕΙΩΣ: Στοιχεία εκδότη/πελάτη, ΑΦΜ, ΔΟΥ, ΓΕΜΗ, IBAN, διευθύνσεις, ημερομηνίες, σκοπό διακίνησης, πινακίδες, κεφαλίδες στηλών, υποσύνολα, ΦΠΑ, γενικά σύνολα, σύνολο ποσοτήτων, ΜΑΡΚ / ΑΑΔΕ / myDATA / QR και υπογραφές.
 
 Επίστρεψε αυστηρά έγκυρο JSON της μορφής:
 {
   "items": [
-    { "name": "Καθαρή περιγραφή υλικού", "quantity": 1, "unit": "τεμ" }
+    {
+      "product_code": "κωδικός ή κενό",
+      "name": "Πλήρης ελληνική περιγραφή υλικού",
+      "quantity_text": "300,00",
+      "unit": "τεμ"
+    }
   ]
 }
 PROMPT;
+    }
+
+    /**
+     * Send a lightweight prompt to verify that the API key & model respond cleanly.
+     */
+    public static function testConnection(?string $apiKeyOverride = null, ?string $modelOverride = null): array
+    {
+        $apiKey = trim((string)($apiKeyOverride ?? Settings::get('gemini_api_key', '')));
+        if ($apiKey === '') {
+            return [
+                'success' => false,
+                'message' => 'Δεν έχει εισαχθεί Gemini API Key.',
+            ];
+        }
+
+        $model = trim((string)($modelOverride ?? self::getConfiguredModel()));
+        if (!in_array($model, self::ALLOWED_MODELS, true)) {
+            $model = self::DEFAULT_MODEL;
+        }
+
+        $payload = [
+            'contents' => [
+                [
+                    'parts' => [
+                        ['text' => 'Reply strictly with JSON: {"ok":true}'],
+                    ],
+                ],
+            ],
+            'generationConfig' => [
+                'temperature' => 0.0,
+                'maxOutputTokens' => 32,
+                'responseMimeType' => 'application/json',
+            ],
+        ];
+        if (strpos($model, 'gemini-2.5') === 0) {
+            $payload['generationConfig']['thinkingConfig'] = ['thinkingBudget' => 0];
+        }
+
+        $resp = self::executeGenerateContentRequest($apiKey, $model, $payload, 15);
+        if (!$resp['ok']) {
+            return [
+                'success' => false,
+                'message' => $resp['error'],
+                'model' => $model,
+            ];
+        }
+
+        return [
+            'success' => true,
+            'message' => 'Επιτυχής σύνδεση! Το API key είναι ενεργό με το μοντέλο ' . $model . '.',
+            'model' => $model,
+        ];
     }
 
     /**
@@ -101,49 +218,88 @@ PROMPT;
             $model = self::DEFAULT_MODEL;
         }
 
+        $baseGenerationConfig = [
+            'temperature' => 0.05,
+            'responseMimeType' => 'application/json',
+            'responseSchema' => [
+                'type' => 'OBJECT',
+                'properties' => [
+                    'items' => [
+                        'type' => 'ARRAY',
+                        'items' => [
+                            'type' => 'OBJECT',
+                            'properties' => [
+                                'product_code' => ['type' => 'STRING'],
+                                'name' => ['type' => 'STRING'],
+                                'quantity_text' => ['type' => 'STRING'],
+                                'unit' => ['type' => 'STRING'],
+                            ],
+                            'required' => ['name', 'quantity_text', 'unit'],
+                        ],
+                    ],
+                ],
+                'required' => ['items'],
+            ],
+        ];
+
+        $enhancedConfig = $baseGenerationConfig;
+        if (strpos($model, 'gemini-2.5') === 0) {
+            $enhancedConfig['mediaResolution'] = 'MEDIA_RESOLUTION_HIGH';
+            $enhancedConfig['thinkingConfig'] = ['thinkingBudget' => 512];
+        }
+
+        $contents = [
+            [
+                'parts' => [
+                    ['text' => self::buildPrompt()],
+                    [
+                        'inlineData' => [
+                            'mimeType' => $mimeType,
+                            'data' => base64_encode($binaryData),
+                        ],
+                    ],
+                ],
+            ],
+        ];
+
+        $resp = self::executeGenerateContentRequest($apiKey, $model, [
+            'contents' => $contents,
+            'generationConfig' => $enhancedConfig,
+        ], 60);
+
+        // If Gemini rejects an optional generationConfig field with HTTP 400, retry once with baseline config
+        if (!$resp['ok'] && ($resp['http_code'] ?? 0) === 400 && $enhancedConfig !== $baseGenerationConfig) {
+            $resp = self::executeGenerateContentRequest($apiKey, $model, [
+                'contents' => $contents,
+                'generationConfig' => $baseGenerationConfig,
+            ], 60);
+        }
+
+        if (!$resp['ok']) {
+            return [
+                'success' => false,
+                'fallback' => true,
+                'error' => $resp['error'],
+            ];
+        }
+
+        return self::parseGeminiResponse((string)$resp['body'], $model);
+    }
+
+    /**
+     * Execute HTTP POST request against Gemini v1beta generateContent endpoint via cURL.
+     */
+    private static function executeGenerateContentRequest(string $apiKey, string $model, array $payload, int $timeoutSec): array
+    {
+        if (!function_exists('curl_init')) {
+            return ['ok' => false, 'http_code' => 0, 'error' => 'Η επέκταση cURL δεν είναι διαθέσιμη στον server.'];
+        }
+
         $endpoint = sprintf(
             'https://generativelanguage.googleapis.com/v1beta/models/%s:generateContent?key=%s',
             rawurlencode($model),
             rawurlencode($apiKey)
         );
-
-        $payload = [
-            'contents' => [
-                [
-                    'parts' => [
-                        ['text' => self::buildPrompt()],
-                        [
-                            'inline_data' => [
-                                'mime_type' => $mimeType,
-                                'data' => base64_encode($binaryData),
-                            ],
-                        ],
-                    ],
-                ],
-            ],
-            'generationConfig' => [
-                'temperature' => 0.05,
-                'responseMimeType' => 'application/json',
-                'responseSchema' => [
-                    'type' => 'OBJECT',
-                    'properties' => [
-                        'items' => [
-                            'type' => 'ARRAY',
-                            'items' => [
-                                'type' => 'OBJECT',
-                                'properties' => [
-                                    'name' => ['type' => 'STRING'],
-                                    'quantity' => ['type' => 'NUMBER'],
-                                    'unit' => ['type' => 'STRING'],
-                                ],
-                                'required' => ['name', 'quantity', 'unit'],
-                            ],
-                        ],
-                    ],
-                    'required' => ['items'],
-                ],
-            ],
-        ];
 
         $ch = curl_init($endpoint);
         curl_setopt_array($ch, [
@@ -151,8 +307,8 @@ PROMPT;
             CURLOPT_RETURNTRANSFER => true,
             CURLOPT_HTTPHEADER => ['Content-Type: application/json'],
             CURLOPT_POSTFIELDS => json_encode($payload, JSON_UNESCAPED_UNICODE),
-            CURLOPT_CONNECTTIMEOUT => 10,
-            CURLOPT_TIMEOUT => 35,
+            CURLOPT_CONNECTTIMEOUT => 12,
+            CURLOPT_TIMEOUT => $timeoutSec,
         ]);
 
         $responseBody = curl_exec($ch);
@@ -163,8 +319,8 @@ PROMPT;
         if ($responseBody === false || $curlErr !== '') {
             error_log('GeminiDeliveryNoteService curl error: ' . $curlErr);
             return [
-                'success' => false,
-                'fallback' => true,
+                'ok' => false,
+                'http_code' => 0,
                 'error' => 'Αποτυχία σύνδεσης με το Gemini API (' . ($curlErr ?: 'network error') . ').',
             ];
         }
@@ -174,13 +330,13 @@ PROMPT;
             $apiMsg = $errJson['error']['message'] ?? ('HTTP ' . $httpCode);
             error_log('GeminiDeliveryNoteService API HTTP ' . $httpCode . ': ' . $apiMsg);
             return [
-                'success' => false,
-                'fallback' => true,
+                'ok' => false,
+                'http_code' => $httpCode,
                 'error' => 'Gemini API (' . $httpCode . '): ' . $apiMsg,
             ];
         }
 
-        return self::parseGeminiResponse((string)$responseBody, $model);
+        return ['ok' => true, 'http_code' => $httpCode, 'body' => (string)$responseBody];
     }
 
     /**
@@ -200,7 +356,10 @@ PROMPT;
         $parts = $decoded['candidates'][0]['content']['parts'] ?? [];
         $textChunks = [];
         foreach ($parts as $part) {
-            if (is_array($part) && isset($part['text']) && is_string($part['text'])) {
+            if (!is_array($part) || !empty($part['thought'])) {
+                continue;
+            }
+            if (isset($part['text']) && is_string($part['text'])) {
                 $textChunks[] = $part['text'];
             }
         }
@@ -244,19 +403,10 @@ PROMPT;
                 continue;
             }
 
-            $rawQty = $entry['quantity'] ?? 1;
-            if (is_string($rawQty)) {
-                $normalizedQtyStr = str_replace(',', '.', preg_replace('/[^\d.,-]/', '', $rawQty));
-                $qty = (float)$normalizedQtyStr;
-            } else {
-                $qty = (float)$rawQty;
-            }
-            if ($qty <= 0) {
-                $qty = 1.0;
-            }
-            $qty = round($qty, 3);
-
+            $qtySource = $entry['quantity_text'] ?? ($entry['quantity'] ?? '1');
+            $qty = self::parseQuantityValue($qtySource);
             $unit = MaterialUnits::normalize((string)($entry['unit'] ?? 'τεμ'), 'τεμ');
+            $code = trim((string)($entry['product_code'] ?? ''));
 
             $items[] = [
                 'name' => $name,
@@ -265,7 +415,9 @@ PROMPT;
                 'unit_price' => 1.00,
                 'catalog_material_id' => null,
             ];
-            $rawLines[] = sprintf('%s | %s %s', $name, (string)$qty, $unit);
+            $rawLines[] = $code !== ''
+                ? sprintf('[%s] %s | %s %s', $code, $name, (string)$qty, $unit)
+                : sprintf('%s | %s %s', $name, (string)$qty, $unit);
         }
 
         if (empty($items)) {

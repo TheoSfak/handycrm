@@ -101,7 +101,14 @@
 
     function parseGreekNumber(str) {
         if (!str) return null;
-        let s = String(str).trim().replace(/\s+/g, '');
+        const trimmed = String(str).trim();
+        // Guard against OCR separating trailing decimals with whitespace (e.g. "300 00" instead of "300,00")
+        const spacedZero = trimmed.match(/^(\d+)\s+(0{1,3})$/);
+        if (spacedZero) {
+            const val = parseFloat(spacedZero[1]);
+            return Number.isFinite(val) && val > 0 ? val : null;
+        }
+        let s = trimmed.replace(/\s+/g, '');
         if (!/^\d+(?:[.,]\d{1,3})*$/.test(s)) return null;
 
         if (s.includes(',') && s.includes('.')) {
@@ -539,6 +546,7 @@
     let tesseractWorker = null;
     let activeStream = null;
     let currentImageEl = null;
+    let currentRawFile = null;
     let currentRotation = 0;
     let currentCropRect = null; // normalized { x, y, w, h } in rotated image space (0..1)
     let currentConfig = null;
@@ -731,9 +739,9 @@
                 const localMean = sum / area;
                 const val = gray[rowOff + x];
 
-                // Suppress light paper grain / JPEG artifacts cleanly to pure white
+                // Gentle noise suppression (preserve small commas and thin Greek letter strokes)
                 let out;
-                if (val >= localMean - 8 && val > 110) {
+                if (val >= localMean - 2 && val > 140) {
                     out = 255;
                 } else {
                     out = 225 * (val / Math.max(25, localMean));
@@ -849,7 +857,7 @@
         const sw = cropRect ? Math.max(20, Math.round(cropRect.w * rotW)) : rotW;
         const sh = cropRect ? Math.max(20, Math.round(cropRect.h * rotH)) : rotH;
 
-        const maxDim = 1800;
+        const maxDim = 3000;
         const longest = Math.max(sw, sh);
         const scale = longest > maxDim ? (maxDim / longest) : 1;
         const w = Math.max(1, Math.round(sw * scale));
@@ -933,26 +941,35 @@
                 const colorCanvas = renderColorCanvasForAi(currentImageEl, currentRotation, currentCropRect);
                 const previewImg = document.getElementById('dnPreviewThumb');
                 if (previewImg) {
-                    previewImg.src = colorCanvas.toDataURL('image/jpeg', 0.86);
+                    previewImg.src = colorCanvas.toDataURL('image/jpeg', 0.90);
                 }
 
-                const blob = await new Promise(resolve => colorCanvas.toBlob(resolve, 'image/jpeg', 0.86));
-                if (blob) {
-                    const aiRes = await tryGeminiScan(blob, 'delivery_note.jpg');
+                // Prefer untouched raw photo file when no rotation/crop applied for maximum text sharpness
+                const canUseOriginalFile = !currentCropRect && currentRotation === 0 && currentRawFile &&
+                    currentRawFile.size > 0 && currentRawFile.size <= 6 * 1024 * 1024 &&
+                    /^image\/(jpeg|jpg|png|webp)$/i.test(currentRawFile.type || '');
+
+                const uploadPayload = canUseOriginalFile
+                    ? currentRawFile
+                    : await new Promise(resolve => colorCanvas.toBlob(resolve, 'image/jpeg', 0.93));
+                const uploadName = canUseOriginalFile ? (currentRawFile.name || 'delivery_note.jpg') : 'delivery_note.jpg';
+
+                if (uploadPayload) {
+                    const aiRes = await tryGeminiScan(uploadPayload, uploadName);
                     if (aiRes.success && aiRes.items.length > 0) {
                         const modelLabel = aiRes.model ? ` (${escapeHtml(aiRes.model)})` : '';
                         await applyParsedItemsToStep2(
                             aiRes.items,
                             aiRes.raw_text || '',
-                            `<i class="fas fa-magic me-1"></i>Αναγνωρίστηκαν <strong>${aiRes.items.length}</strong> υλικά μέσω <strong>Gemini Vision AI${modelLabel}</strong> (τιμή <strong>1,00 €</strong>). Ελέγξτε αν χρειάζεται και επιλέξτε ημέρα.`,
+                            `<i class="fas fa-magic me-1"></i><strong>Gemini Vision AI${modelLabel}</strong>: Αναγνωρίστηκαν <strong>${aiRes.items.length}</strong> υλικά (τιμή <strong>1,00 €</strong>). Ελέγξτε αν χρειάζεται και επιλέξτε ημέρα.`,
                             'alert alert-success py-2 small mb-3'
                         );
                         return;
                     }
-                    geminiFallbackReason = aiRes.message || 'Αυτόματη εναλλαγή σε τοπικό OCR';
+                    geminiFallbackReason = aiRes.message || 'Αδυναμία ανάγνωσης από Gemini API';
                 }
             } catch (aiErr) {
-                geminiFallbackReason = aiErr.message || 'Αυτόματη εναλλαγή σε τοπικό OCR';
+                geminiFallbackReason = aiErr.message || 'Σφάλμα επικοινωνίας με Gemini API';
             }
         }
 
@@ -991,22 +1008,26 @@
                 }
             }
 
-            const fallbackNote = geminiFallbackReason
-                ? ` <span class="text-muted">(Tesseract Fallback: ${escapeHtml(geminiFallbackReason)})</span>`
-                : '';
-
-            if (parsed.length === 0) {
+            if (geminiFallbackReason) {
+                const warnBanner = `<i class="fas fa-exclamation-triangle me-1"></i><strong>Αποτυχία Gemini AI:</strong> ${escapeHtml(geminiFallbackReason)}.<br><span class="small">Έγινε εναλλαγή στο τοπικό <strong>Tesseract OCR</strong> (εντοπίστηκαν ${parsed.length} υλικά με χαμηλότερη ακρίβεια). Ελέγξτε το key στις Ρυθμίσεις → Σύστημα → Δοκιμή.</span>`;
+                await applyParsedItemsToStep2(
+                    parsed,
+                    (res && res.data && res.data.text) ? res.data.text : '',
+                    warnBanner,
+                    'alert alert-warning py-2 small mb-3'
+                );
+            } else if (parsed.length === 0) {
                 await applyParsedItemsToStep2(
                     [],
                     (res && res.data && res.data.text) ? res.data.text : '',
-                    '<i class="fas fa-exclamation-triangle me-1"></i>Δεν εντοπίστηκαν αυτόματα υλικά. Χρησιμοποιήστε <strong>Επιλογή Πίνακα</strong> πάνω στον πίνακα υλικών ή <strong>90°</strong>.' + fallbackNote,
+                    '<i class="fas fa-exclamation-triangle me-1"></i><strong>Tesseract OCR</strong>: Δεν εντοπίστηκαν αυτόματα υλικά. Χρησιμοποιήστε <strong>Επιλογή Πίνακα</strong> πάνω στον πίνακα υλικών ή <strong>90°</strong>.',
                     'alert alert-warning py-2 small mb-3'
                 );
             } else {
                 await applyParsedItemsToStep2(
                     parsed,
                     (res && res.data && res.data.text) ? res.data.text : '',
-                    `<i class="fas fa-check-circle me-1"></i>Εντοπίστηκαν <strong>${parsed.length}</strong> υλικά (τιμή <strong>1,00 €</strong>). Ελέγξτε/διορθώστε αν χρειάζεται και επιλέξτε ημέρα.${fallbackNote}`,
+                    `<i class="fas fa-check-circle me-1"></i><strong>Tesseract OCR</strong>: Εντοπίστηκαν <strong>${parsed.length}</strong> υλικά (τιμή <strong>1,00 €</strong>). Ελέγξτε/διορθώστε αν χρειάζεται και επιλέξτε ημέρα.`,
                     'alert alert-success py-2 small mb-3'
                 );
             }
@@ -1077,6 +1098,7 @@
             return;
         }
         stopWebcam();
+        currentRawFile = file;
         const reader = new FileReader();
         reader.onload = e => {
             const img = new Image();
@@ -1516,6 +1538,7 @@
     function resetForAnotherReceipt() {
         stopWebcam();
         currentImageEl = null;
+        currentRawFile = null;
         currentRotation = 0;
         currentCropRect = null;
         currentItems = [];
@@ -1564,6 +1587,7 @@
         const img = new Image();
         img.onload = () => {
             currentImageEl = img;
+            currentRawFile = null;
             currentRotation = 0;
             currentCropRect = null;
             const previewBox = document.getElementById('dnImagePreviewBox');

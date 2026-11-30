@@ -192,6 +192,34 @@ class SettingsController extends BaseController {
         
         $this->redirect('/settings');
     }
+
+    /**
+     * AJAX endpoint to test Google Gemini API key connectivity directly from Settings page.
+     * POST /settings/test-gemini
+     */
+    public function testGemini() {
+        header('Content-Type: application/json; charset=utf-8');
+
+        if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+            echo json_encode(['success' => false, 'message' => 'Μη έγκυρη μέθοδος.']);
+            return;
+        }
+
+        try {
+            $this->validateCsrfToken();
+        } catch (Exception $e) {
+            echo json_encode(['success' => false, 'message' => 'Μη έγκυρο token ασφαλείας.']);
+            return;
+        }
+
+        require_once __DIR__ . '/../classes/GeminiDeliveryNoteService.php';
+
+        $apiKey = trim((string)($_POST['gemini_api_key'] ?? Settings::get('gemini_api_key', '')));
+        $model = trim((string)($_POST['gemini_model'] ?? GeminiDeliveryNoteService::getConfiguredModel()));
+
+        $res = GeminiDeliveryNoteService::testConnection($apiKey, $model);
+        echo json_encode($res, JSON_UNESCAPED_UNICODE);
+    }
     
     /**
      * Handle logo file upload
@@ -424,7 +452,7 @@ class SettingsController extends BaseController {
 
         $this->redirect('/settings');
     }
-    
+
     /**
      * Show translations management page
      */

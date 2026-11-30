@@ -1,5 +1,13 @@
 # HandyCRM - Change Log
 
+## [1.8.66] - 2026-11-30
+### Fixed & Improved
+- **Βελτίωση ακρίβειας Gemini Vision AI & Διάγνωση Σφαλμάτων / Ποσοτήτων**:
+  - **Ποσότητες (`300,00` → `300`, ποτέ `30000`)**: Το `GeminiDeliveryNoteService` ζητά πλέον `product_code` και ακριβές κείμενο ποσότητας `quantity_text` (π.χ. `"300,00"`) αντί ωμού JSON float, και το αναλύει ντετερμινιστικά μέσω `parseQuantityValue()`. Επιπλέον, το local OCR threshold (`localMean - 2 && val > 140`) δεν σβήνει πλέον τα κόμματα (`,`) και τα λεπτά ελληνικά γράμματα.
+  - **Πλήρης ανάλυση όλων των γραμμών & υψηλή ευκρίνεια**: Αποστολή του **αυθεντικού αρχείου εικόνας** (έως 6MB χωρίς υποβάθμιση, ή έως `3000px` κατά περιστροφή/crop), ενεργοποίηση `MEDIA_RESOLUTION_HIGH` και `thinkingBudget: 512` στα μοντέλα Gemini 2.5 (με παράλειψη `thought` blocks στο JSON parsing και timeout 60s).
+  - **Κουμπί «Δοκιμή» στις Ρυθμίσεις** ([SettingsController.php](controllers/SettingsController.php), [views/settings/index.php](views/settings/index.php)): Νέο endpoint `/settings/test-gemini` για άμεσο έλεγχο του API Key μέσα από **Ρυθμίσεις → Σύστημα**.
+  - **Ξεκάθαρη ειδοποίηση Fallback** ([delivery-note-scanner.js](public/js/delivery-note-scanner.js)): Αν το Gemini API αποτύχει για οποιονδήποτε λόγο (λάθος key, timeout, όριο), εμφανίζεται πλέον ευδιάκριτο **κίτρινο προειδοποιητικό banner** με το ακριβές σφάλμα της Google πριν την εναλλαγή σε Tesseract OCR.
+
 ## [1.8.65] - 2026-11-30
 ### Added
 - **Προαιρετική AI Σάρωση Δελτίων Αποστολής μέσω Google Gemini Vision Flash (~99% ακρίβεια)** με αυτόματο fallback σε **Tesseract.js OCR**:

@@ -447,8 +447,12 @@
                                             <button type="button" class="btn btn-outline-secondary" id="toggleGeminiKeyBtn" title="Εμφάνιση / Απόκρυψη Key">
                                                 <i class="fas fa-eye"></i>
                                             </button>
+                                            <button type="button" class="btn btn-outline-primary" id="testGeminiKeyBtn" title="Έλεγχος αν το key λειτουργεί">
+                                                <i class="fas fa-vial me-1"></i>Δοκιμή
+                                            </button>
                                         </div>
-                                        <small class="text-muted">Αποθηκεύεται ασφαλώς στη βάση δεδομένων του CRM (δεν εκτίθεται στον browser).</small>
+                                        <div id="geminiTestResult" class="small mt-1 d-none"></div>
+                                        <small class="text-muted">Αποθηκεύεται ασφαλώς στη βάση δεδομένων του CRM (μην ξεχάσετε να πατήσετε Αποθήκευση στο κάτω μέρος).</small>
                                     </div>
                                     <div class="col-md-5 mb-3">
                                         <label for="gemini_model" class="form-label">Μοντέλο Gemini</label>
@@ -666,9 +670,13 @@ document.addEventListener('DOMContentLoaded', function() {
         updateWorkDayHours();
     }
 
-    // Gemini API key visibility toggle
+    // Gemini API key visibility toggle & live test
     const toggleGeminiBtn = document.getElementById('toggleGeminiKeyBtn');
     const geminiKeyInput = document.getElementById('gemini_api_key');
+    const geminiModelSelect = document.getElementById('gemini_model');
+    const testGeminiBtn = document.getElementById('testGeminiKeyBtn');
+    const testGeminiResult = document.getElementById('geminiTestResult');
+
     if (toggleGeminiBtn && geminiKeyInput) {
         toggleGeminiBtn.addEventListener('click', function() {
             const isHidden = geminiKeyInput.type === 'password';
@@ -676,6 +684,42 @@ document.addEventListener('DOMContentLoaded', function() {
             const icon = toggleGeminiBtn.querySelector('i');
             if (icon) {
                 icon.className = isHidden ? 'fas fa-eye-slash' : 'fas fa-eye';
+            }
+        });
+    }
+
+    if (testGeminiBtn && testGeminiResult) {
+        testGeminiBtn.addEventListener('click', async function() {
+            const keyVal = geminiKeyInput ? geminiKeyInput.value.trim() : '';
+            const modelVal = geminiModelSelect ? geminiModelSelect.value : 'gemini-2.5-flash';
+            const csrfInput = document.querySelector('#settingsForm input[name="<?= CSRF_TOKEN_NAME ?>"]');
+
+            testGeminiBtn.disabled = true;
+            testGeminiBtn.innerHTML = '<i class="fas fa-spinner fa-spin me-1"></i>Έλεγχος...';
+            testGeminiResult.classList.remove('d-none', 'text-success', 'text-danger');
+            testGeminiResult.classList.add('text-muted');
+            testGeminiResult.textContent = 'Σύνδεση με Google Gemini API...';
+
+            try {
+                const fd = new FormData();
+                fd.append('gemini_api_key', keyVal);
+                fd.append('gemini_model', modelVal);
+                if (csrfInput) fd.append(csrfInput.name, csrfInput.value);
+
+                const resp = await fetch('<?= BASE_URL ?>/?route=/settings/test-gemini', { method: 'POST', body: fd });
+                const data = await resp.json();
+
+                testGeminiResult.classList.remove('text-muted');
+                testGeminiResult.classList.add(data && data.success ? 'text-success' : 'text-danger');
+                testGeminiResult.innerHTML = (data && data.success ? '<i class="fas fa-check-circle me-1"></i>' : '<i class="fas fa-times-circle me-1"></i>') +
+                    ((data && data.message) ? data.message : 'Άγνωστη απόκριση');
+            } catch (err) {
+                testGeminiResult.classList.remove('text-muted');
+                testGeminiResult.classList.add('text-danger');
+                testGeminiResult.textContent = 'Σφάλμα δικτύου: ' + (err.message || err);
+            } finally {
+                testGeminiBtn.disabled = false;
+                testGeminiBtn.innerHTML = '<i class="fas fa-vial me-1"></i>Δοκιμή';
             }
         });
     }

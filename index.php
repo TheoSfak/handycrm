@@ -1019,6 +1019,8 @@ if ($currentRoute === '/' || $currentRoute === '/dashboard') {
         $controller->translations();
     } elseif ($currentRoute === '/settings/change-language') {
         $controller->changeLanguage();
+    } elseif ($currentRoute === '/settings/test-gemini' && $_SERVER['REQUEST_METHOD'] === 'POST') {
+        $controller->testGemini();
     } else {
         // 404 for settings
         header('HTTP/1.0 404 Not Found');
