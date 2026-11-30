@@ -1,5 +1,14 @@
 # HandyCRM - Change Log
 
+## [1.8.61] - 2026-11-30
+### Added
+- **Σάρωση Δελτίου Αποστολής από Κάμερα / Εικόνα / PDF (Εργασίες & Υλικά Έργου)**:
+  - Προστέθηκε κουμπί **«Σάρωση Δελτίου Αποστολής»** στις καρτέλες **Υλικά** και **Εργασίες** του έργου ([show.php](views/projects/show.php), [index.php](views/projects/tasks/index.php)) με modal κάμερας κινητού, ζωντανής webcam και επιλογής εικόνας/PDF ([_delivery_note_scanner_modal.php](views/projects/_delivery_note_scanner_modal.php)).
+  - **Αλγόριθμος Ελληνικού OCR & Ανάλυσης Δελτίων** ([delivery-note-scanner.js](public/js/delivery-note-scanner.js)): Προ-επεξεργασία εικόνας σε Canvas (διόρθωση σκίασης με integral image, contrast stretch, 3x3 sharpening & 2ο πέρασμα υψηλής αντίθεσης), αναγνώριση με `Tesseract.js v5` (`ell+eng` `tessdata_best`), ανακατασκευή γραμμών από bounding boxes, διόρθωση λατινικών ομοιογλύφων, φιλτράρισμα ΑΦΜ/συνόλων και εξαγωγή ονόματος υλικού, ποσότητας και μονάδας μέτρησης (με προεπιλεγμένη τιμή **1,00 €**).
+  - Υποστήριξη και ψηφιακών PDF δελτίων αποστολής μέσω `ContractParserService` ([ProjectTasksController.php](controllers/ProjectTasksController.php)).
+  - **Επιλογή Μέρας & Ροή Πολλαπλών Δελτίων**: Προεπισκόπηση/επεξεργασία υλικών (με autocomplete καταλόγου), επιλογή ημερομηνίας και αυτόματη αντιστοίχιση με υπάρχουσα εργασία της ημέρας (ή αυτόματη δημιουργία νέας εργασίας «Υλικά από Δελτίο Αποστολής»), και βήμα επιλογής **«Ναι, Σκανάρισμα Άλλου Δελτίου» / «Τέλος»**.
+  - Ενημερώθηκε το CSP στο [.htaccess](.htaccess) για ασφαλή φόρτωση του `Tesseract.js` Web Worker & WASM και εξασφαλίστηκε η αρχικοποίηση του CSRF token στο [ProjectController.php](controllers/ProjectController.php).
+
 ## [1.8.60] - 2026-11-30
 ### Fixed
 - **Διαγραφή Προσφοράς (`/quotes/delete`)**:

@@ -80,6 +80,9 @@ if (!isset($isTabView)) {
             <i class="fas fa-list me-2"></i>Λίστα Εργασιών
         </h4>
         <div>
+            <button type="button" class="btn btn-warning me-2 fw-semibold" onclick="openDeliveryNoteScannerModal()">
+                <i class="fas fa-camera me-2"></i>Σάρωση Δελτίου Αποστολής
+            </button>
             <a href="<?= BASE_URL ?>/projects/<?= $project['id'] ?>/tasks/export-csv" class="btn btn-success me-2">
                 <i class="fas fa-file-csv me-2"></i>Export CSV
             </a>
@@ -399,5 +402,6 @@ function deleteTask(taskId, description) {
 </script>
 
 <?php if (!$isTabView): ?>
+<?php include __DIR__ . '/../_delivery_note_scanner_modal.php'; ?>
 <?php require_once __DIR__ . '/../../includes/footer.php'; ?>
 <?php endif; ?>

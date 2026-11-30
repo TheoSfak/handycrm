@@ -295,6 +295,12 @@ if ($currentRoute === '/' || $currentRoute === '/dashboard') {
         
         if (preg_match('/\/projects\/(\d+)\/tasks$/', $currentRoute)) {
             $tasksController->index($projectId);
+        } elseif (preg_match('/\/projects\/(\d+)\/tasks\/tasks-by-date/', $currentRoute)) {
+            $tasksController->tasksByDate($projectId);
+        } elseif (preg_match('/\/projects\/(\d+)\/tasks\/parse-pdf-delivery-note/', $currentRoute) && $_SERVER['REQUEST_METHOD'] === 'POST') {
+            $tasksController->parsePdfDeliveryNote($projectId);
+        } elseif (preg_match('/\/projects\/(\d+)\/tasks\/import-delivery-note/', $currentRoute) && $_SERVER['REQUEST_METHOD'] === 'POST') {
+            $tasksController->importDeliveryNote($projectId);
         } elseif (preg_match('/\/projects\/(\d+)\/tasks\/export-csv/', $currentRoute)) {
             $tasksController->exportCsv($projectId);
         } elseif (preg_match('/\/projects\/(\d+)\/tasks\/add/', $currentRoute)) {

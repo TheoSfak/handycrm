@@ -632,8 +632,11 @@
         </div>
 
         <?php if (!empty($materialsSummary)): ?>
-            <!-- Export Button -->
+            <!-- Export & Delivery Note Scanner Buttons -->
             <div class="mb-3 text-end">
+                <button type="button" class="btn btn-warning me-2 fw-semibold" onclick="openDeliveryNoteScannerModal()">
+                    <i class="fas fa-camera me-2"></i>Σάρωση Δελτίου Αποστολής
+                </button>
                 <button onclick="exportMaterialsToCSV()" class="btn btn-success">
                     <i class="fas fa-file-export me-2"></i>Export CSV
                 </button>
@@ -770,9 +773,14 @@
                 <i class="fas fa-boxes fa-4x text-muted mb-3" style="opacity: 0.3;"></i>
                 <h5 class="text-muted">Δεν υπάρχουν υλικά</h5>
                 <p class="text-muted">Προσθέστε υλικά στις εργασίες του έργου για να τα δείτε εδώ.</p>
-                <a href="<?= BASE_URL ?>/projects/<?= $project['id'] ?>/tasks/add" class="btn btn-primary">
-                    <i class="fas fa-plus me-2"></i>Δημιουργία Εργασίας
-                </a>
+                <div class="d-flex flex-wrap justify-content-center gap-2">
+                    <button type="button" class="btn btn-warning fw-semibold" onclick="openDeliveryNoteScannerModal()">
+                        <i class="fas fa-camera me-2"></i>Σάρωση Δελτίου Αποστολής
+                    </button>
+                    <a href="<?= BASE_URL ?>/projects/<?= $project['id'] ?>/tasks/add" class="btn btn-primary">
+                        <i class="fas fa-plus me-2"></i>Δημιουργία Εργασίας
+                    </a>
+                </div>
             </div>
         <?php endif; ?>
     </div>
@@ -1648,3 +1656,4 @@ document.addEventListener('DOMContentLoaded', function() {
   display: none !important;
 }
 </style>
+<?php include __DIR__ . '/_delivery_note_scanner_modal.php'; ?>

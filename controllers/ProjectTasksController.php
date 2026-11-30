@@ -37,6 +37,7 @@ class ProjectTasksController extends BaseController {
      */
     public function index($projectId) {
         $this->checkAuth();
+        $this->generateCsrfToken();
         
         // Get filters from query params
         $filters = [
@@ -1099,6 +1100,224 @@ class ProjectTasksController extends BaseController {
      * Check for date overlap with existing tasks in the same project
      * Returns array with 'hasOverlap' and 'overlappingTasks' or false if no overlap
      */
+    /**
+     * Get project tasks matching a given date (YYYY-MM-DD) for Delivery Note import modal.
+     * GET /projects/{project_id}/tasks/tasks-by-date?date=YYYY-MM-DD
+     */
+    public function tasksByDate($projectId) {
+        $this->checkAuth();
+        header('Content-Type: application/json; charset=utf-8');
+
+        $date = trim($_GET['date'] ?? '');
+        if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $date)) {
+            echo json_encode(['success' => false, 'tasks' => [], 'message' => 'Μη έγκυρη ημερομηνία']);
+            return;
+        }
+
+        try {
+            $sql = "SELECT pt.id, pt.description, pt.task_type, pt.task_date, pt.date_from, pt.date_to,
+                           (SELECT COUNT(*) FROM task_materials tm WHERE tm.task_id = pt.id) AS materials_count
+                    FROM project_tasks pt
+                    WHERE pt.project_id = ?
+                      AND pt.deleted_at IS NULL
+                      AND (
+                          (pt.task_type = 'single_day' AND pt.task_date = ?)
+                          OR (pt.task_type = 'date_range' AND pt.date_from <= ? AND pt.date_to >= ?)
+                      )
+                    ORDER BY pt.id ASC";
+            $tasks = $this->taskModel->query($sql, [(int)$projectId, $date, $date, $date]) ?: [];
+            echo json_encode(['success' => true, 'tasks' => $tasks]);
+        } catch (Exception $e) {
+            error_log('ProjectTasksController::tasksByDate - Error: ' . $e->getMessage());
+            echo json_encode(['success' => false, 'tasks' => [], 'message' => 'Σφάλμα φόρτωσης εργασιών']);
+        }
+    }
+
+    /**
+     * Extract text from an uploaded PDF delivery note using ContractParserService (smalot/pdfparser).
+     * POST /projects/{project_id}/tasks/parse-pdf-delivery-note
+     */
+    public function parsePdfDeliveryNote($projectId) {
+        $this->checkAuth();
+        header('Content-Type: application/json; charset=utf-8');
+
+        if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+            echo json_encode(['success' => false, 'message' => 'Μη έγκυρη μέθοδος']);
+            return;
+        }
+
+        try {
+            $this->validateCsrfToken();
+        } catch (Exception $e) {
+            echo json_encode(['success' => false, 'message' => 'Μη έγκυρο token ασφαλείας.']);
+            return;
+        }
+
+        if (empty($_FILES['pdf_file']) || $_FILES['pdf_file']['error'] !== UPLOAD_ERR_OK) {
+            echo json_encode(['success' => false, 'message' => 'Δεν βρέθηκε έγκυρο αρχείο PDF.']);
+            return;
+        }
+
+        require_once __DIR__ . '/../classes/ContractParserService.php';
+        $parsed = ContractParserService::extractFromPdf($_FILES['pdf_file']['tmp_name'], $_FILES['pdf_file']['name'] ?? null);
+        $text = trim((string)($parsed['text'] ?? ''));
+
+        if ($text === '') {
+            echo json_encode(['success' => false, 'message' => 'Το PDF δεν περιέχει αναγνώσιμο κείμενο (ενδέχεται να είναι σαρωμένη εικόνα).']);
+            return;
+        }
+
+        echo json_encode(['success' => true, 'text' => $text]);
+    }
+
+    /**
+     * Import scanned delivery note materials into an existing task or a new task on the chosen date.
+     * POST /projects/{project_id}/tasks/import-delivery-note
+     */
+    public function importDeliveryNote($projectId) {
+        $this->checkAuth();
+        header('Content-Type: application/json; charset=utf-8');
+
+        if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+            echo json_encode(['success' => false, 'message' => 'Μη έγκυρη μέθοδος']);
+            return;
+        }
+
+        try {
+            $this->validateCsrfToken();
+        } catch (Exception $e) {
+            error_log('ProjectTasksController::importDeliveryNote - CSRF error: ' . $e->getMessage());
+            echo json_encode(['success' => false, 'message' => 'Μη έγκυρο token ασφαλείας.']);
+            return;
+        }
+
+        require_once 'models/Project.php';
+        $projectModel = new Project();
+        $project = $projectModel->find((int)$projectId);
+        if (!$project) {
+            echo json_encode(['success' => false, 'message' => 'Το έργο δεν βρέθηκε.']);
+            return;
+        }
+
+        $rawBody = file_get_contents('php://input');
+        $payload = json_decode((string)$rawBody, true);
+        if (!is_array($payload)) {
+            $payload = $_POST;
+            if (isset($payload['items']) && is_string($payload['items'])) {
+                $payload['items'] = json_decode($payload['items'], true) ?: [];
+            }
+        }
+
+        $taskDate = trim((string)($payload['task_date'] ?? ''));
+        if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $taskDate)) {
+            echo json_encode(['success' => false, 'message' => 'Παρακαλώ επιλέξτε έγκυρη ημερομηνία.']);
+            return;
+        }
+
+        $targetMode      = ($payload['target_mode'] ?? 'new') === 'existing' ? 'existing' : 'new';
+        $targetTaskId    = (int)($payload['task_id'] ?? 0);
+        $taskDescription = trim((string)($payload['task_description'] ?? ''));
+        if ($taskDescription === '') {
+            $taskDescription = 'Υλικά από Δελτίο Αποστολής';
+        }
+
+        $rawItems = $payload['items'] ?? [];
+        if (!is_array($rawItems) || empty($rawItems)) {
+            echo json_encode(['success' => false, 'message' => 'Δεν υπάρχουν υλικά προς αποθήκευση.']);
+            return;
+        }
+
+        $materials = [];
+        foreach ($rawItems as $item) {
+            if (!is_array($item)) continue;
+            $name = trim((string)($item['name'] ?? ''));
+            if ($name === '') continue;
+
+            $qty = isset($item['quantity']) && is_numeric($item['quantity']) ? (float)$item['quantity'] : 1.0;
+            if ($qty <= 0) $qty = 1.0;
+
+            $price = isset($item['unit_price']) && $item['unit_price'] !== '' && is_numeric($item['unit_price'])
+                ? (float)$item['unit_price']
+                : 1.0;
+            if ($price < 0) $price = 1.0;
+
+            $unit = MaterialUnits::normalize((string)($item['unit'] ?? 'τεμ'));
+            if ($unit === '') $unit = 'τεμ';
+
+            $catalogId = !empty($item['catalog_material_id']) ? (int)$item['catalog_material_id'] : null;
+
+            $materials[] = [
+                'name'                => mb_substr($name, 0, 255),
+                'catalog_material_id' => $catalogId,
+                'unit'                => $unit,
+                'unit_type'           => $unit,
+                'unit_price'          => $price,
+                'quantity'            => $qty,
+            ];
+        }
+
+        if (empty($materials)) {
+            echo json_encode(['success' => false, 'message' => 'Παρακαλώ συμπληρώστε τουλάχιστον ένα έγκυρο υλικό.']);
+            return;
+        }
+
+        try {
+            $createdNewTask = false;
+            if ($targetMode === 'existing' && $targetTaskId > 0) {
+                $existingTask = $this->taskModel->getById($targetTaskId);
+                if (!$existingTask || (int)$existingTask['project_id'] !== (int)$projectId) {
+                    echo json_encode(['success' => false, 'message' => 'Η επιλεγμένη εργασία δεν βρέθηκε σε αυτό το έργο.']);
+                    return;
+                }
+
+                $this->db->beginTransaction();
+                foreach ($materials as $mat) {
+                    $mat['task_id'] = $targetTaskId;
+                    if (!$this->materialModel->create($mat)) {
+                        throw new Exception('Αποτυχία προσθήκης υλικού');
+                    }
+                }
+                $this->taskModel->calculateTotals($targetTaskId);
+                $this->db->commit();
+
+                $savedTaskId = $targetTaskId;
+                $savedDesc   = (string)($existingTask['description'] ?? '');
+            } else {
+                $taskData = [
+                    'project_id'  => (int)$projectId,
+                    'task_type'   => 'single_day',
+                    'task_date'   => $taskDate,
+                    'date_from'   => null,
+                    'date_to'     => null,
+                    'description' => mb_substr($taskDescription, 0, 500),
+                    'notes'       => 'Εισαγωγή από σάρωση δελτίου αποστολής',
+                ];
+                $savedTaskId = $this->taskModel->createWithDetails($taskData, $materials, []);
+                if (!$savedTaskId) {
+                    throw new Exception('Αποτυχία δημιουργίας εργασίας για τα υλικά');
+                }
+                $createdNewTask = true;
+                $savedDesc      = $taskData['description'];
+            }
+
+            echo json_encode([
+                'success'          => true,
+                'task_id'          => (int)$savedTaskId,
+                'task_description' => $savedDesc,
+                'task_date'        => $taskDate,
+                'created_new_task' => $createdNewTask,
+                'inserted_count'   => count($materials),
+                'message'          => 'Αποθηκεύτηκαν ' . count($materials) . ' υλικά για τις ' . date('d/m/Y', strtotime($taskDate)) . '.'
+            ]);
+        } catch (Exception $e) {
+            if ($this->db->inTransaction()) {
+                $this->db->rollback();
+            }
+            error_log('ProjectTasksController::importDeliveryNote - Error: ' . $e->getMessage());
+            echo json_encode(['success' => false, 'message' => 'Σφάλμα αποθήκευσης: ' . $e->getMessage()]);
+        }
+    }
+
     /**
      * Helper to redirect back
      */

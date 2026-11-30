@@ -18,6 +18,7 @@ class ProjectController extends BaseController {
         }
         
         $user = $this->getCurrentUser();
+        $this->generateCsrfToken();
         
         // Get filters from request
         $filters = [
@@ -93,6 +94,7 @@ class ProjectController extends BaseController {
      */
     public function details() {
         $user = $this->getCurrentUser();
+        $this->generateCsrfToken();
         
         // Δέχεται είτε slug είτε id για backwards compatibility
         $slug = $_GET['slug'] ?? '';
@@ -350,6 +352,7 @@ class ProjectController extends BaseController {
      */
     public function create() {
         $user = $this->getCurrentUser();
+        $this->generateCsrfToken();
         
         // Get pre-selected customer ID from query string (if coming from customer page)
         $preselectedCustomerId = isset($_GET['customer_id']) ? (int)$_GET['customer_id'] : null;
@@ -400,6 +403,7 @@ class ProjectController extends BaseController {
         }
         
         $user = $this->getCurrentUser();
+        $this->generateCsrfToken();
         
         // Validate CSRF token
         try {
@@ -474,6 +478,7 @@ class ProjectController extends BaseController {
      */
     public function edit() {
         $user = $this->getCurrentUser();
+        $this->generateCsrfToken();
         
         $id = (int)($_GET['id'] ?? 0);
         
@@ -537,6 +542,7 @@ class ProjectController extends BaseController {
         }
         
         $user = $this->getCurrentUser();
+        $this->generateCsrfToken();
         
         // Get id from GET parameter (comes from form action URL)
         $id = (int)($_GET['id'] ?? 0);
@@ -614,6 +620,7 @@ class ProjectController extends BaseController {
         $this->validateCsrfToken();
         
         $user = $this->getCurrentUser();
+        $this->generateCsrfToken();
         
         $id = (int)($_POST['id'] ?? 0);
         
