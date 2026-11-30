@@ -1,9 +1,10 @@
 /**
- * Greek Delivery Note (Δελτίο Αποστολής) Camera / Image OCR Scanner
- * - Client-side CV image enhancement (shadow normalization, contrast stretch, 3x3 sharpen)
- * - Tesseract.js v5 (ell + eng, tessdata_best) with bounding-box row reconstruction
- * - Greek homoglyph repair + ERP column parser (Name, Quantity, Unit)
- * - Interactive modal workflow: Capture -> Preview/Edit (1.00€) -> Pick Day/Task -> Save -> Scan Another / Done
+ * Greek Delivery Note (Δελτίο Αποστολής) Camera / Image OCR Scanner v2
+ * - CV Pipeline: Auto-deskew, integral-image shadow normalization, paper-grain suppression & soft sharpen
+ * - Optional interactive crop box to isolate only the items table
+ * - Tesseract.js v5 (ell + eng, tessdata_best, PSM 6) with bounding-box row reconstruction
+ * - Code-Anchored Multi-Line Parser: detects product codes on the left, merges 2+ line descriptions,
+ *   and strictly isolates table start/end bounds to eliminate header/footer false positives.
  */
 (function (global) {
     'use strict';
@@ -11,7 +12,6 @@
     const TESSERACT_CDN = 'https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js';
     const TESSDATA_BEST = 'https://tessdata.projectnaptha.com/4.0.0_best';
 
-    // Canonical units matching classes/MaterialUnits.php
     const UNIT_ALIASES = {
         'τεμ': 'τεμ', 'τεμ.': 'τεμ', 'τμχ': 'τεμ', 'τμχ.': 'τεμ', 'τεμαχιο': 'τεμ', 'τεμάχιο': 'τεμ',
         'τεμαχια': 'τεμ', 'τεμάχια': 'τεμ', 'tem': 'τεμ', 'tem.': 'τεμ', 'tmx': 'τεμ', 'pcs': 'τεμ', 'pc': 'τεμ',
@@ -35,7 +35,6 @@
         'ημερες': 'ημέρες', 'ημέρες': 'ημέρες', 'ημερα': 'ημέρες', 'ημέρα': 'ημέρες',
     };
 
-    // Latin -> Greek homoglyph repair map (applied ONLY inside predominantly Greek words)
     const LATIN_TO_GREEK = {
         'A': 'Α', 'B': 'Β', 'E': 'Ε', 'Z': 'Ζ', 'H': 'Η', 'I': 'Ι', 'K': 'Κ',
         'M': 'Μ', 'N': 'Ν', 'O': 'Ο', 'P': 'Ρ', 'T': 'Τ', 'X': 'Χ', 'Y': 'Υ',
@@ -43,17 +42,22 @@
     };
 
     const HEADER_KEYWORDS = [
-        'περιγραφη', 'ειδος', 'ειδη', 'ποσοτητα', 'ποσοτ', 'μοναδα', 'μ.μ', 'μμ', 'κωδικος', 'κωδ', 'αξια', 'τιμη'
+        'περιγραφ', 'ειδος', 'ειδη', 'ποσοτ', 'μοναδ', 'μ.μ', 'μμ', 'κωδικ', 'αξια', 'τιμη', 'εκπτ'
     ];
 
-    const STOP_LINE_KEYWORDS = [
+    const FOOTER_STOP_KEYWORDS = [
+        'συνολο', 'υποσυνολο', 'καθαρη αξια', 'αξια προ εκπτ', 'πληρωτεο', 'προηγουμενο υπολοιπο',
+        'νεο υπολοιπο', 'μεταφορα σε', 'συνολικη ποσοτ', 'συνολο ποσοτ', 'παρατηρησ',
+        'ο παραδους', 'ο παραλαβων', 'υπογραφ', 'μαρκ', 'ααδε', 'mydata', 'qr code',
+        'τροπος μεταφορ', 'ειδος συσκευασ'
+    ];
+
+    const METADATA_NOISE_KEYWORDS = [
         'αφμ', 'α.φ.μ', 'δου', 'δ.ο.υ', 'γεμη', 'γ.ε.μ.η', 'iban', 'swift', 'bic',
         'τηλ', 'τηλεφ', 'φαξ', 'fax', 'email', 'e-mail', 'www.', 'http',
         'σκοπος διακινησ', 'τοπος φορτωσ', 'τοπος προορισμ', 'διευθυνση', 'οδος', 'λεωφ',
-        'παραληπτ', 'εκδοτ', 'πελατ', 'υπογραφ', 'παρατηρησ', 'πινακιδ', 'αυτοκινητ', 'οδηγος',
+        'παραληπτ', 'εκδοτ', 'πελατ', 'πινακιδ', 'αυτοκινητ', 'οδηγος',
         'ημερομην', 'ωρα εκδοσ', 'σειρα', 'αρ. παραστ', 'αριθμος παραστ', 'σελιδα',
-        'συνολο', 'υποσυνολο', 'καθαρη αξια', 'αξια προ εκπτ', 'εκπτωση', 'φπα', 'φ.π.α',
-        'πληρωτεο', 'προηγουμενο', 'υπολοιπο', 'μεταφορα σε', 'εκ μεταφορασ', 'συνολικη ποσοτ',
         'δελτιο αποστολ', 'τιμολογιο', 'παροχη υπηρεσ', 'αποδειξη', 'μετρητοις', 'επι πιστωσ',
         'τραπεζ', 'eurobank', 'alpha bank', 'πειραιως', 'εθνικη'
     ];
@@ -67,7 +71,6 @@
 
     function repairGreekToken(token) {
         if (!token) return token;
-        // Do not alter tokens that look like dimensions/codes/units (e.g. 3x2.5, ABB, NYM-J, IP65, kVA)
         if (/^\d+[xχ\*]\d+/i.test(token)) return token;
         if (/^[A-Za-z0-9\-\/\.]+$/.test(token)) return token;
 
@@ -81,13 +84,9 @@
 
     function repairGreekOcrLine(line) {
         let s = String(line || '').replace(/[|~`^_]+/g, ' ').trim();
-
-        // Collapse spaced-out single uppercase Greek/Latin letters (4+ chars, single-space separated)
-        // BEFORE collapsing multi-spaces, so separate words ("Κ Α Λ Ω Δ Ι Ο  U T P") stay separate.
         s = s.replace(/(^|\s)([\u0391-\u03A9A-Z](?: [\u0391-\u03A9A-Z]){3,})(?=\s|$)/g, (_, lead, seq) => {
             return lead + seq.replace(/ /g, '');
         });
-
         s = s.replace(/\s+/g, ' ').trim();
         return s.split(' ').map(repairGreekToken).join(' ').trim();
     }
@@ -96,7 +95,6 @@
         if (!token) return null;
         const clean = stripAccents(token).replace(/[.,;:()]/g, '').trim();
         if (UNIT_ALIASES[clean]) return UNIT_ALIASES[clean];
-        // Common OCR confusion: ΤΕΜ read as TEM or Τ3Μ or ΤΕΠ
         if (/^(tem|t3m|τεπ|τ3μ)$/i.test(clean)) return 'τεμ';
         return null;
     }
@@ -106,7 +104,6 @@
         let s = String(str).trim().replace(/\s+/g, '');
         if (!/^\d+(?:[.,]\d{1,3})*$/.test(s)) return null;
 
-        // Handle thousand-dot + comma-decimal (1.250,50) or simple decimal (12,50 / 12.50)
         if (s.includes(',') && s.includes('.')) {
             s = s.replace(/\./g, '').replace(',', '.');
         } else if (s.includes(',')) {
@@ -116,21 +113,14 @@
             } else {
                 s = s.replace(/,/g, '');
             }
-        } else if (s.includes('.')) {
-            const parts = s.split('.');
-            if (parts.length === 2 && parts[1].length === 3 && parseInt(parts[0], 10) >= 1) {
-                // Could be 1.000 (thousand) vs 1.250; keep if < 100 as decimal or parse float
-                s = s;
-            }
         }
         const num = parseFloat(s);
         return Number.isFinite(num) && num > 0 ? num : null;
     }
 
     function isProtectedSpecToken(tok) {
-        // Technical specs inside product names that should NOT be parsed as row quantity
         return /^\d+[xχ\*]\d+/i.test(tok) ||
-            /^\d+(?:[.,]\d+)?\s*(?:mm|cm|kw|kva|kvar|w|v|a|ma|hz|mah|bar|ip\d*|gb|mb)$/i.test(tok) ||
+            /^\d+(?:[.,]\d+)?\s*(?:mm|cm|kw|kva|kvar|kv|ka|w|v|a|ma|ah|hz|mhz|mah|bar|ohm|ip\d*|gb|mb)$/i.test(tok) ||
             /^[Φφ]\d+/i.test(tok) ||
             /^ip\d{2}$/i.test(tok);
     }
@@ -139,25 +129,58 @@
         return /%$/.test(tok) || /[€$£]/.test(tok) || /^eur$/i.test(tok);
     }
 
-    function isLeadingCodeOrIndex(tok) {
-        const clean = tok.replace(/[.)]+$/, '');
-        if (/^\d{1,2}$/.test(clean)) return true; // line number 1, 2, 01
-        if (/^\d{4,}$/.test(clean)) return true; // numeric SKU/barcode 001245
-        if (/^[A-Za-z0-9]{1,5}[\-\.\/][A-Za-z0-9\-\.\/]{2,}$/.test(clean) && /\d/.test(clean) && !/[xχ]/i.test(clean)) {
-            return true; // SKU like EL-104 or 01.02.003
+    /**
+     * Detect whether the leading token(s) of a row represent a supplier Product Code (or line # + Product Code).
+     * e.g.: "010245", "EL-204", "300.12", "AB1234", "1. 010245", "5201234567890"
+     */
+    function extractLeadingProductCode(tokens) {
+        if (!tokens || tokens.length < 2) return null;
+        let idx = 0;
+        let consumed = 0;
+
+        // Optional small line index at very start: "1", "1.", "01", "1)"
+        const firstClean = tokens[0].replace(/[.)]+$/, '');
+        if (/^\d{1,2}$/.test(firstClean) && tokens.length >= 3) {
+            idx = 1;
+            consumed = 1;
         }
-        return false;
+
+        const cand = tokens[idx] ? tokens[idx].replace(/[.,:;]+$/, '') : '';
+        if (cand === '' || isProtectedSpecToken(cand) || isMoneyOrTaxToken(cand) || normalizeUnit(cand)) {
+            return null;
+        }
+
+        // Reject common years (2020..2035) or dates or comma decimals (e.g. 12,50)
+        if (/^20[23]\d$/.test(cand) || /^\d{1,2}\/\d{1,2}\/\d{2,4}$/.test(cand) || /^\d+,\d{1,2}$/.test(cand)) {
+            return null;
+        }
+
+        const isNumericSku = /^\d{3,14}$/.test(cand);
+        const isDottedSku = /^\d{2,5}\.\d{2,5}(?:\.\d{1,5})*$/.test(cand);
+        const isAlphaNumSku = /^[A-Za-z0-9\u0391-\u03A9\-\.\/]{3,20}$/.test(cand) &&
+            /\d/.test(cand) &&
+            /[A-Za-z\u0391-\u03A9\-\.\/]/.test(cand);
+
+        if ((isNumericSku || isDottedSku || isAlphaNumSku) && idx + 1 < tokens.length) {
+            const restText = tokens.slice(idx + 1).join(' ');
+            if (/[A-Za-z\u0370-\u03FF]{2,}/.test(restText)) {
+                return { code: cand, skipCount: idx + 1 };
+            }
+        }
+
+        if (consumed === 1 && /^\d{1,2}[.)]$/.test(tokens[0])) {
+            return { code: firstClean, skipCount: 1 };
+        }
+
+        return null;
     }
 
-    /**
-     * Reconstruct crisp visual horizontal rows from Tesseract word bounding boxes.
-     */
     function reconstructVisualRows(ocrData) {
         const words = (ocrData && Array.isArray(ocrData.words)) ? ocrData.words : [];
         if (words.length === 0) {
             return String((ocrData && ocrData.text) || '')
                 .split(/\r?\n/)
-                .map(t => ({ text: t, segments: [t] }));
+                .map(t => ({ text: t, segments: [t], x0: 0 }));
         }
 
         const validWords = words
@@ -178,7 +201,7 @@
 
         const heights = validWords.map(w => w.h).sort((a, b) => a - b);
         const medianH = heights[Math.floor(heights.length / 2)] || 18;
-        const yTol = Math.max(8, medianH * 0.58);
+        const yTol = Math.max(7, medianH * 0.52);
 
         validWords.sort((a, b) => a.cy - b.cy || a.x0 - b.x0);
 
@@ -208,7 +231,7 @@
             r.words.sort((a, b) => a.x0 - b.x0);
             const segments = [];
             let curSeg = [r.words[0].text];
-            const colGap = Math.max(22, medianH * 1.45);
+            const colGap = Math.max(20, medianH * 1.4);
             for (let i = 1; i < r.words.length; i++) {
                 const gap = r.words[i].x0 - r.words[i - 1].x1;
                 if (gap > colGap) {
@@ -221,116 +244,68 @@
             segments.push(curSeg.join(' '));
             return {
                 text: segments.join(' '),
-                segments
+                segments,
+                x0: r.words[0].x0
             };
         });
+    }
+
+    function containsKeywordToken(normLine, kw) {
+        const esc = kw.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        // For short keywords (<= 4 chars like "δου", "αφμ", "τηλ", "μμ"), require token boundaries so we don't match inside words like "μοδουλο"
+        if (kw.length <= 4) {
+            return new RegExp('(?:^|[\\s.,;:/()-])' + esc + '(?=$|[\\s.,;:/()-])').test(normLine);
+        }
+        return normLine.includes(kw);
     }
 
     function isHeaderRow(normLine) {
         let hits = 0;
         for (const kw of HEADER_KEYWORDS) {
-            if (normLine.includes(kw)) hits++;
+            if (containsKeywordToken(normLine, kw)) hits++;
         }
         return hits >= 2;
     }
 
-    function isNoiseLine(normLine) {
+    function isFooterStopRow(normLine) {
+        for (const kw of FOOTER_STOP_KEYWORDS) {
+            if (containsKeywordToken(normLine, kw)) return true;
+        }
+        return false;
+    }
+
+    function isMetadataNoise(normLine) {
         if (!normLine || normLine.length < 3) return true;
-        // Must contain at least 2 letters
         const letters = normLine.match(/[a-z\u03b1-\u03c9]/g) || [];
         if (letters.length < 2) return true;
-        for (const stop of STOP_LINE_KEYWORDS) {
-            if (normLine.includes(stop)) return true;
+        for (const stop of METADATA_NOISE_KEYWORDS) {
+            if (containsKeywordToken(normLine, stop)) return true;
         }
-        // Date-only or phone-only lines
         if (/^\s*\d{1,2}[\/\.\-]\d{1,2}[\/\.\-]\d{2,4}\s*$/.test(normLine)) return true;
+        // Pure garbage OCR line (mostly symbols or 1-char fragments)
+        const words = normLine.split(/\s+/).filter(Boolean);
+        const meaningfulWords = words.filter(w => (w.match(/[a-z\u03b1-\u03c9]/g) || []).length >= 2);
+        if (meaningfulWords.length === 0) return true;
         return false;
     }
 
     /**
-     * Parse reconstructed OCR rows (or plain text lines) into structured delivery-note material items.
+     * Extract trailing Unit + Quantity + clean Name from a row (given tokens after any leading code).
      */
-    function parseGreekDeliveryNote(ocrData) {
-        const rawRows = reconstructVisualRows(ocrData);
-        const cleanedRows = rawRows.map(r => ({
-            text: repairGreekOcrLine(r.text),
-            segments: r.segments.map(repairGreekOcrLine).filter(Boolean)
-        })).filter(r => r.text.length > 0);
-
-        // Find table header index if present to skip company info block above table
-        let startIdx = 0;
-        for (let i = 0; i < cleanedRows.length; i++) {
-            const norm = stripAccents(cleanedRows[i].text);
-            if (isHeaderRow(norm)) {
-                startIdx = i + 1;
-                break;
-            }
-        }
-
-        const items = [];
-        for (let i = startIdx; i < cleanedRows.length; i++) {
-            const row = cleanedRows[i];
-            const norm = stripAccents(row.text);
-
-            // Stop if we clearly hit the totals block after already finding items
-            if (items.length > 0 && /^(?:συνολο|υποσυνολο|καθαρη αξια|πληρωτεο|παρατηρησεις)/.test(norm)) {
-                break;
-            }
-            if (isHeaderRow(norm) || isNoiseLine(norm)) continue;
-
-            const parsed = parseSingleItemRow(row.text, row.segments);
-            if (parsed) {
-                items.push(parsed);
-            }
-        }
-
-        // If header detection skipped everything (e.g., partial photo without table header), retry from 0
-        if (items.length === 0 && startIdx > 0) {
-            for (let i = 0; i < cleanedRows.length; i++) {
-                const row = cleanedRows[i];
-                const norm = stripAccents(row.text);
-                if (isHeaderRow(norm) || isNoiseLine(norm)) continue;
-                const parsed = parseSingleItemRow(row.text, row.segments);
-                if (parsed) items.push(parsed);
-            }
-        }
-
-        return items;
-    }
-
-    function parseSingleItemRow(lineText, segments) {
-        // Tokenize line
-        let tokens = lineText.split(/\s+/).filter(Boolean);
-        if (tokens.length === 0) return null;
-
-        // Drop leading row index or SKU code when followed by descriptive text
-        while (tokens.length > 1 && isLeadingCodeOrIndex(tokens[0])) {
-            tokens.shift();
-        }
-        if (tokens.length === 0) return null;
-
-        // Strip trailing VAT% or currency markers from the right edge (price / value columns)
+    function analyzeRowColumns(tokens, segments) {
         let working = tokens.slice();
         while (working.length > 1 && isMoneyOrTaxToken(working[working.length - 1])) {
             working.pop();
         }
 
-        // Scan from the right to separate trailing numeric columns & unit from the description
-        // Typical ERP row tail:
-        //   [Name...] [Unit] [Qty] [Price] [Discount] [Total]
-        //   [Name...] [Qty] [Unit] [Price] [Total]
-        //   [Name...] [Qty]
         let detectedUnit = null;
         let unitTokenIdx = -1;
-        let numericTail = []; // { index, value, raw }
+        let numericTail = [];
         let cutIndex = working.length;
 
-        // Walk backward through trailing numeric/unit tokens (stop once we hit descriptive words)
         for (let idx = working.length - 1; idx >= 1; idx--) {
             const tok = working[idx];
-            if (isProtectedSpecToken(tok)) {
-                break;
-            }
+            if (isProtectedSpecToken(tok)) break;
             const u = normalizeUnit(tok);
             if (u) {
                 if (!detectedUnit) {
@@ -347,7 +322,6 @@
                 cutIndex = idx;
                 continue;
             }
-            // Ignore isolated punctuation separators between columns
             if (/^[\-\|\/]+$/.test(tok)) {
                 cutIndex = idx;
                 continue;
@@ -355,7 +329,6 @@
             break;
         }
 
-        // Also check one token just before cutIndex if unit appeared right before numbers
         if (cutIndex >= 2 && !detectedUnit) {
             const maybeUnit = normalizeUnit(working[cutIndex - 1]);
             if (maybeUnit) {
@@ -365,11 +338,7 @@
             }
         }
 
-        // If a unit was detected, anchor quantity relative to the unit token:
-        // - If numbers precede the unit (e.g. "CAT 6 2,50 ΚΟΥΤΙ" or "Ασφάλεια 12 ΤΕΜ 4,20"),
-        //   the number immediately BEFORE the unit is the quantity, and any earlier numbers stay in the name!
-        // - If numbers follow the unit (e.g. "Καλώδιο Μ 150,00 0,85"), the number immediately AFTER the unit is quantity.
-        let quantity = 1;
+        let quantity = null;
         if (numericTail.length >= 1) {
             if (unitTokenIdx >= 0) {
                 const beforeUnit = numericTail.filter(n => n.index < unitTokenIdx);
@@ -377,10 +346,7 @@
                 if (beforeUnit.length > 0) {
                     const qtyEntry = beforeUnit[beforeUnit.length - 1];
                     quantity = qtyEntry.value;
-                    // Any numbers earlier than qtyEntry (e.g. "6" in "CAT 6") belong to the product name!
-                    if (qtyEntry.index > cutIndex) {
-                        cutIndex = qtyEntry.index;
-                    }
+                    if (qtyEntry.index > cutIndex) cutIndex = qtyEntry.index;
                 } else if (afterUnit.length > 0) {
                     quantity = afterUnit[0].value;
                 }
@@ -390,12 +356,7 @@
                     quantity = numericTail[1].value;
                 }
             }
-        }
-
-        let nameTokens = working.slice(0, cutIndex);
-
-        // If numericTail is empty, check if segments give a cleaner column split
-        if (numericTail.length === 0 && Array.isArray(segments) && segments.length >= 2) {
+        } else if (Array.isArray(segments) && segments.length >= 2) {
             const tailSeg = segments[segments.length - 1];
             const segNum = parseGreekNumber(tailSeg);
             if (segNum !== null && segNum < 100000) {
@@ -403,49 +364,183 @@
             }
         }
 
+        const nameTokens = working.slice(0, cutIndex);
         const name = nameTokens.join(' ').replace(/^[\s\-–•.:]+|[\s\-–•.:]+$/g, '').trim();
-        const nameLetters = name.match(/[A-Za-z\u0370-\u03FF]/g) || [];
-        if (name.length < 2 || nameLetters.length < 2) {
-            return null;
-        }
-
-        // Avoid capturing pure numeric/date noise that slipped through
-        if (/^(?:\d+[.,]?\d*\s*)+$/.test(name)) {
-            return null;
-        }
-
         return {
             name,
-            quantity: Number(quantity.toFixed(2)),
-            unit: detectedUnit || 'τεμ',
+            quantity,
+            unit: detectedUnit,
+            hasQtyOrUnit: quantity !== null || detectedUnit !== null,
+            hasPriceColumns: numericTail.length >= 2
+        };
+    }
+
+    /**
+     * Parse reconstructed OCR rows using:
+     * 1) Strict Table Start/Stop isolation (Header -> Footer)
+     * 2) Code-Anchored Multi-Line Item Grouping (next product code starts next product; wrapped lines merge!)
+     */
+    function parseGreekDeliveryNote(ocrData) {
+        const rawRows = reconstructVisualRows(ocrData);
+        const rows = rawRows.map(r => ({
+            text: repairGreekOcrLine(r.text),
+            segments: r.segments.map(repairGreekOcrLine).filter(Boolean),
+            x0: r.x0 || 0
+        })).filter(r => r.text.length > 0);
+
+        if (rows.length === 0) return [];
+
+        // 1. Locate Table Header & Footer bounds
+        let tableStartIdx = -1;
+        for (let i = 0; i < rows.length; i++) {
+            if (isHeaderRow(stripAccents(rows[i].text))) {
+                tableStartIdx = i + 1;
+                break;
+            }
+        }
+
+        let startIdx = tableStartIdx >= 0 ? tableStartIdx : 0;
+        let endIdx = rows.length;
+        for (let i = startIdx; i < rows.length; i++) {
+            const norm = stripAccents(rows[i].text);
+            if (isFooterStopRow(norm)) {
+                endIdx = i;
+                break;
+            }
+        }
+
+        const tableRows = rows.slice(startIdx, endIdx).filter(r => {
+            const norm = stripAccents(r.text);
+            return !isHeaderRow(norm) && !isMetadataNoise(norm) && !isFooterStopRow(norm);
+        });
+
+        // 2. Analyze each row for leading Product Code & columns
+        const analyzed = tableRows.map(r => {
+            const tokens = r.text.split(/\s+/).filter(Boolean);
+            const codeInfo = extractLeadingProductCode(tokens);
+            const bodyTokens = codeInfo ? tokens.slice(codeInfo.skipCount) : tokens;
+            const cols = analyzeRowColumns(bodyTokens, r.segments);
+            return {
+                rawText: r.text,
+                x0: r.x0,
+                codeInfo,
+                cols
+            };
+        });
+
+        const codeAnchoredCount = analyzed.filter(a => a.codeInfo !== null).length;
+        const useStrictCodeMode = codeAnchoredCount >= 2;
+
+        const items = [];
+        let currentItem = null;
+        let continuationLines = 0;
+
+        for (let i = 0; i < analyzed.length; i++) {
+            const row = analyzed[i];
+            const nameLetters = (row.cols.name.match(/[A-Za-z\u0370-\u03FF]/g) || []).length;
+
+            if (useStrictCodeMode) {
+                if (row.codeInfo) {
+                    // Product code detected -> ALWAYS starts a new product!
+                    if (currentItem) items.push(currentItem);
+                    if (nameLetters >= 2) {
+                        currentItem = {
+                            name: row.cols.name,
+                            quantity: row.cols.quantity !== null ? Number(row.cols.quantity.toFixed(2)) : 1,
+                            unit: row.cols.unit || 'τεμ',
+                            unit_price: 1.00,
+                            catalog_material_id: null,
+                            _hasExplicitQty: row.cols.quantity !== null
+                        };
+                        continuationLines = 0;
+                    } else {
+                        currentItem = null;
+                    }
+                } else if (currentItem && continuationLines < 3) {
+                    // No product code on this row:
+                    // Could be wrapped description line 2 (or line 3) of currentItem!
+                    // Guard: ignore garbage lines that are mostly random digits/punctuation
+                    if (nameLetters >= 3 && row.cols.name.length <= 100) {
+                        currentItem.name = (currentItem.name + ' ' + row.cols.name).trim();
+                        continuationLines++;
+                        if (!currentItem._hasExplicitQty && row.cols.quantity !== null) {
+                            currentItem.quantity = Number(row.cols.quantity.toFixed(2));
+                            currentItem._hasExplicitQty = true;
+                        }
+                        if (currentItem.unit === 'τεμ' && row.cols.unit) {
+                            currentItem.unit = row.cols.unit;
+                        }
+                    }
+                }
+                // Any rows before the very first product code are skipped automatically (eliminates header leakage!)
+            } else {
+                // Non-coded slip fallback: require explicit qty/unit/price to start a new item;
+                // plain descriptive lines merge into the previous item (up to 2 lines).
+                if (row.cols.hasQtyOrUnit && nameLetters >= 2) {
+                    if (currentItem) items.push(currentItem);
+                    currentItem = {
+                        name: row.cols.name,
+                        quantity: row.cols.quantity !== null ? Number(row.cols.quantity.toFixed(2)) : 1,
+                        unit: row.cols.unit || 'τεμ',
+                        unit_price: 1.00,
+                        catalog_material_id: null,
+                        _hasExplicitQty: row.cols.quantity !== null
+                    };
+                    continuationLines = 0;
+                } else if (currentItem && continuationLines < 2 && nameLetters >= 3 && row.cols.name.length <= 90) {
+                    currentItem.name = (currentItem.name + ' ' + row.cols.name).trim();
+                    continuationLines++;
+                }
+            }
+        }
+
+        if (currentItem) items.push(currentItem);
+
+        // Strip internal flag before returning
+        return items
+            .map(({ _hasExplicitQty, ...rest }) => rest)
+            .filter(it => it.name && (it.name.match(/[A-Za-z\u0370-\u03FF]/g) || []).length >= 2);
+    }
+
+    function parseSingleItemRow(lineText, segments) {
+        const tokens = String(lineText || '').trim().split(/\s+/).filter(Boolean);
+        const codeInfo = extractLeadingProductCode(tokens);
+        const bodyTokens = codeInfo ? tokens.slice(codeInfo.skipCount) : tokens;
+        const cols = analyzeRowColumns(bodyTokens, segments);
+        if (!cols.name || (cols.name.match(/[A-Za-z\u0370-\u03FF]/g) || []).length < 2) return null;
+        return {
+            name: cols.name,
+            quantity: cols.quantity !== null ? Number(cols.quantity.toFixed(2)) : 1,
+            unit: cols.unit || 'τεμ',
             unit_price: 1.00,
             catalog_material_id: null
         };
     }
 
-    // Export pure parser helpers for Node.js unit testing
     if (typeof module !== 'undefined' && module.exports) {
         module.exports = {
             repairGreekOcrLine,
             parseGreekDeliveryNote,
             parseSingleItemRow,
             normalizeUnit,
-            parseGreekNumber
+            parseGreekNumber,
+            extractLeadingProductCode
         };
     }
 
     if (typeof global.document === 'undefined') {
-        return; // Running in Node test environment
+        return;
     }
 
     // =========================================================================
-    // BROWSER CV IMAGE PREPROCESSING & MODAL CONTROLLER
+    // BROWSER CV IMAGE PREPROCESSING, AUTO-DESKEW, CROP & MODAL CONTROLLER
     // =========================================================================
     let tesseractLoadPromise = null;
     let tesseractWorker = null;
     let activeStream = null;
     let currentImageEl = null;
     let currentRotation = 0;
+    let currentCropRect = null; // normalized { x, y, w, h } in rotated image space (0..1)
     let currentConfig = null;
     let currentItems = [];
 
@@ -481,53 +576,119 @@
                 logger
             });
         } catch (err) {
-            // Fallback to default jsDelivr fast traineddata if tessdata_best is blocked/unreachable
             tesseractWorker = await Tesseract.createWorker('ell+eng', 1, { logger });
         }
 
         await tesseractWorker.setParameters({
-            tessedit_pageseg_mode: '4',
-            preserve_interword_spaces: '1'
+            tessedit_pageseg_mode: '6',
+            preserve_interword_spaces: '1',
+            user_defined_dpi: '300'
         });
 
         return tesseractWorker;
     }
 
     /**
-     * Enhance camera photo for Greek OCR:
-     * 1) Resize longest side to ~2100px
-     * 2) Grayscale + integral-image local illumination normalization (removes shadows)
-     * 3) Percentile contrast stretch + 3x3 unsharp filter
-     * 4) Optional high-contrast adaptive threshold pass
+     * Render rotated (and optionally cropped) image onto a canvas, then estimate small skew angle (-4..+4 deg)
+     * via horizontal projection profile variance and straighten.
      */
-    function preprocessImageForOcr(img, rotationDeg, binarize) {
+    function buildDeskewedCanvas(img, rotationDeg, cropRect) {
         const rot = ((rotationDeg % 360) + 360) % 360;
         const swap = (rot === 90 || rot === 270);
-        const srcW = swap ? img.naturalHeight || img.height : img.naturalWidth || img.width;
-        const srcH = swap ? img.naturalWidth || img.width : img.naturalHeight || img.height;
+        const natW = img.naturalWidth || img.width;
+        const natH = img.naturalHeight || img.height;
+        const rotW = swap ? natH : natW;
+        const rotH = swap ? natW : natH;
 
-        const maxDim = 2200;
-        const minDim = 1500;
-        const longest = Math.max(srcW, srcH);
+        const fullCanvas = document.createElement('canvas');
+        fullCanvas.width = rotW;
+        fullCanvas.height = rotH;
+        const fctx = fullCanvas.getContext('2d');
+        fctx.save();
+        fctx.translate(rotW / 2, rotH / 2);
+        fctx.rotate((rot * Math.PI) / 180);
+        fctx.drawImage(img, -natW / 2, -natH / 2, natW, natH);
+        fctx.restore();
+
+        const sx = cropRect ? Math.max(0, Math.round(cropRect.x * rotW)) : 0;
+        const sy = cropRect ? Math.max(0, Math.round(cropRect.y * rotH)) : 0;
+        const sw = cropRect ? Math.max(20, Math.round(cropRect.w * rotW)) : rotW;
+        const sh = cropRect ? Math.max(20, Math.round(cropRect.h * rotH)) : rotH;
+
+        const maxDim = 2300;
+        const minDim = 1600;
+        const longest = Math.max(sw, sh);
         let scale = 1;
         if (longest > maxDim) scale = maxDim / longest;
-        else if (longest < minDim) scale = Math.min(2.2, minDim / longest);
+        else if (longest < minDim) scale = Math.min(2.4, minDim / longest);
 
-        const w = Math.max(1, Math.round(srcW * scale));
-        const h = Math.max(1, Math.round(srcH * scale));
+        const w = Math.max(1, Math.round(sw * scale));
+        const h = Math.max(1, Math.round(sh * scale));
 
-        const canvas = document.createElement('canvas');
-        canvas.width = w;
-        canvas.height = h;
+        const workCanvas = document.createElement('canvas');
+        workCanvas.width = w;
+        workCanvas.height = h;
+        const wctx = workCanvas.getContext('2d', { willReadFrequently: true });
+        wctx.drawImage(fullCanvas, sx, sy, sw, sh, 0, 0, w, h);
+
+        // Quick skew detection on downscaled 320px canvas
+        const probeW = 320;
+        const probeH = Math.max(80, Math.round((h / w) * probeW));
+        const pCanvas = document.createElement('canvas');
+        pCanvas.width = probeW;
+        pCanvas.height = probeH;
+        const pctx = pCanvas.getContext('2d', { willReadFrequently: true });
+        pctx.drawImage(workCanvas, 0, 0, probeW, probeH);
+        const pd = pctx.getImageData(0, 0, probeW, probeH).data;
+
+        const pGray = new Uint8Array(probeW * probeH);
+        for (let i = 0, p = 0; i < pGray.length; i++, p += 4) {
+            pGray[i] = (0.299 * pd[p] + 0.587 * pd[p + 1] + 0.114 * pd[p + 2]) < 150 ? 1 : 0;
+        }
+
+        let bestAngle = 0;
+        let bestVar = -1;
+        for (let deg = -3.5; deg <= 3.5; deg += 0.5) {
+            const rad = (deg * Math.PI) / 180;
+            const sinA = Math.sin(rad);
+            const rowSums = new Float32Array(probeH);
+            for (let y = 0; y < probeH; y += 2) {
+                for (let x = 0; x < probeW; x += 2) {
+                    if (pGray[y * probeW + x]) {
+                        const ny = Math.round(y - (x - probeW / 2) * sinA);
+                        if (ny >= 0 && ny < probeH) rowSums[ny]++;
+                    }
+                }
+            }
+            let sumSq = 0;
+            for (let y = 0; y < probeH; y++) sumSq += rowSums[y] * rowSums[y];
+            if (sumSq > bestVar) {
+                bestVar = sumSq;
+                bestAngle = deg;
+            }
+        }
+
+        if (Math.abs(bestAngle) >= 0.5) {
+            const deskewed = document.createElement('canvas');
+            deskewed.width = w;
+            deskewed.height = h;
+            const dctx = deskewed.getContext('2d', { willReadFrequently: true });
+            dctx.fillStyle = '#ffffff';
+            dctx.fillRect(0, 0, w, h);
+            dctx.translate(w / 2, h / 2);
+            dctx.rotate((-bestAngle * Math.PI) / 180);
+            dctx.drawImage(workCanvas, -w / 2, -h / 2);
+            return deskewed;
+        }
+
+        return workCanvas;
+    }
+
+    function preprocessImageForOcr(img, rotationDeg, binarize, cropRect) {
+        const canvas = buildDeskewedCanvas(img, rotationDeg, cropRect);
+        const w = canvas.width;
+        const h = canvas.height;
         const ctx = canvas.getContext('2d', { willReadFrequently: true });
-
-        ctx.save();
-        ctx.translate(w / 2, h / 2);
-        ctx.rotate((rot * Math.PI) / 180);
-        const drawW = swap ? h : w;
-        const drawH = swap ? w : h;
-        ctx.drawImage(img, -drawW / 2, -drawH / 2, drawW, drawH);
-        ctx.restore();
 
         const imgData = ctx.getImageData(0, 0, w, h);
         const d = imgData.data;
@@ -538,7 +699,6 @@
             gray[i] = 0.299 * d[p] + 0.587 * d[p + 1] + 0.114 * d[p + 2];
         }
 
-        // 2D Integral image for fast O(N) local illumination correction
         const w1 = w + 1;
         const integral = new Float64Array(w1 * (h + 1));
         for (let y = 1; y <= h; y++) {
@@ -552,7 +712,7 @@
             }
         }
 
-        const r = Math.max(18, Math.round(Math.min(w, h) * 0.025));
+        const r = Math.max(20, Math.round(Math.min(w, h) * 0.025));
         const norm = new Uint8ClampedArray(n);
         const hist = new Uint32Array(256);
 
@@ -570,20 +730,25 @@
                           + integral[y0 * w1 + x0];
                 const localMean = sum / area;
                 const val = gray[rowOff + x];
-                // Normalize shadow & boost ink vs paper
-                let out = 215 * (val / Math.max(25, localMean));
-                if (out > 255) out = 255;
-                else if (out < 0) out = 0;
+
+                // Suppress light paper grain / JPEG artifacts cleanly to pure white
+                let out;
+                if (val >= localMean - 8 && val > 110) {
+                    out = 255;
+                } else {
+                    out = 225 * (val / Math.max(25, localMean));
+                    if (out > 255) out = 255;
+                    else if (out < 0) out = 0;
+                }
                 const iv = out | 0;
                 norm[rowOff + x] = iv;
                 hist[iv]++;
             }
         }
 
-        // Contrast stretch (2nd percentile -> 0, 94th percentile -> 255)
         let acc = 0, lo = 0, hi = 255;
-        const loTarget = n * 0.02;
-        const hiTarget = n * 0.94;
+        const loTarget = n * 0.015;
+        const hiTarget = n * 0.90;
         for (let k = 0; k < 256; k++) {
             acc += hist[k];
             if (lo === 0 && acc >= loTarget) lo = k;
@@ -598,7 +763,7 @@
             stretched[i] = v | 0;
         }
 
-        // 3x3 sharpening (or adaptive binary if requested)
+        // Gentle unsharp mask (avoids amplifying JPEG speckles) or adaptive B&W
         for (let y = 0; y < h; y++) {
             const ym = y > 0 ? y - 1 : 0;
             const yp = y < h - 1 ? y + 1 : h - 1;
@@ -606,12 +771,12 @@
                 const idx = y * w + x;
                 let finalV;
                 if (binarize) {
-                    finalV = stretched[idx] < 165 ? 0 : 255;
+                    finalV = stretched[idx] < 170 ? 0 : 255;
                 } else {
                     const xm = x > 0 ? x - 1 : 0;
                     const xp = x < w - 1 ? x + 1 : w - 1;
-                    const sharp = 3 * stretched[idx]
-                        - 0.5 * (stretched[ym * w + x] + stretched[yp * w + x] + stretched[y * w + xm] + stretched[y * w + xp]);
+                    const sharp = 1.8 * stretched[idx]
+                        - 0.2 * (stretched[ym * w + x] + stretched[yp * w + x] + stretched[y * w + xm] + stretched[y * w + xp]);
                     finalV = sharp < 0 ? 0 : (sharp > 255 ? 255 : sharp | 0);
                 }
                 const p = idx * 4;
@@ -664,7 +829,7 @@
     async function runOcrOnCurrentImage() {
         if (!currentImageEl) return;
 
-        setOcrProgress(true, 'Βελτίωση εικόνας δελτίου...', 12);
+        setOcrProgress(true, 'Ευθυγράμμιση & βελτίωση εικόνας...', 12);
         const statusMap = {
             'loading tesseract core': 'Φόρτωση μηχανής OCR...',
             'initializing tesseract': 'Αρχικοποίηση αναγνώρισης...',
@@ -674,7 +839,7 @@
         };
 
         try {
-            const canvas1 = preprocessImageForOcr(currentImageEl, currentRotation, false);
+            const canvas1 = preprocessImageForOcr(currentImageEl, currentRotation, false, currentCropRect);
             const previewImg = document.getElementById('dnPreviewThumb');
             if (previewImg) {
                 previewImg.src = canvas1.toDataURL('image/jpeg', 0.88);
@@ -688,10 +853,9 @@
             let res = await worker.recognize(canvas1);
             let parsed = parseGreekDeliveryNote(res.data);
 
-            // Second-pass adaptive B&W fallback if first pass extracted < 1 item
             if (parsed.length === 0) {
                 setOcrProgress(true, 'Δεύτερο πέρασμα υψηλής αντίθεσης...', 65);
-                const canvas2 = preprocessImageForOcr(currentImageEl, currentRotation, true);
+                const canvas2 = preprocessImageForOcr(currentImageEl, currentRotation, true, currentCropRect);
                 const res2 = await worker.recognize(canvas2);
                 const parsed2 = parseGreekDeliveryNote(res2.data);
                 if (parsed2.length > parsed.length) {
@@ -706,11 +870,7 @@
             }
 
             currentItems = parsed.length > 0 ? parsed : [{
-                name: '',
-                quantity: 1,
-                unit: 'τεμ',
-                unit_price: 1.00,
-                catalog_material_id: null
+                name: '', quantity: 1, unit: 'τεμ', unit_price: 1.00, catalog_material_id: null
             }];
 
             renderItemsTable();
@@ -722,10 +882,10 @@
             if (warnEl) {
                 if (parsed.length === 0) {
                     warnEl.className = 'alert alert-warning py-2 small mb-3';
-                    warnEl.innerHTML = '<i class="fas fa-exclamation-triangle me-1"></i>Δεν εντοπίστηκαν αυτόματα γραμμές υλικών. Δοκιμάστε <strong>Περιστροφή 90°</strong> αν η φωτό είναι πλάγια, ή προσθέστε/ελέγξτε τα υλικά παρακάτω (δείτε και το «Ακατέργαστο κείμενο OCR»).';
+                    warnEl.innerHTML = '<i class="fas fa-exclamation-triangle me-1"></i>Δεν εντοπίστηκαν αυτόματα υλικά. Χρησιμοποιήστε <strong>Επιλογή Περιοχής (Crop)</strong> πάνω στον πίνακα υλικών ή <strong>Περιστροφή 90°</strong>.';
                 } else {
                     warnEl.className = 'alert alert-success py-2 small mb-3';
-                    warnEl.innerHTML = '<i class="fas fa-check-circle me-1"></i>Εντοπίστηκαν <strong>' + parsed.length + '</strong> υλικά με προεπιλεγμένη τιμή <strong>1,00 €</strong>. Ελέγξτε αν χρειάζεται κάποια διόρθωση και επιλέξτε ημέρα.';
+                    warnEl.innerHTML = '<i class="fas fa-check-circle me-1"></i>Εντοπίστηκαν <strong>' + parsed.length + '</strong> υλικά (τιμή <strong>1,00 €</strong>). Ελέγξτε/διορθώστε αν χρειάζεται και επιλέξτε ημέρα.';
                 }
             }
         } catch (err) {
@@ -789,6 +949,7 @@
             img.onload = () => {
                 currentImageEl = img;
                 currentRotation = 0;
+                currentCropRect = null;
                 const previewBox = document.getElementById('dnImagePreviewBox');
                 const previewRaw = document.getElementById('dnPreviewOriginal');
                 if (previewBox) previewBox.classList.remove('d-none');
@@ -798,6 +959,113 @@
             img.src = e.target.result;
         };
         reader.readAsDataURL(file);
+    }
+
+    // =========================================================================
+    // INTERACTIVE TABLE CROP OVERLAY (Step 2 -> Crop Modal Area)
+    // =========================================================================
+    let cropDraft = null;
+    function openCropMode() {
+        if (!currentImageEl) return;
+        const wrap = document.getElementById('dnCropBox');
+        const canvas = document.getElementById('dnCropCanvas');
+        if (!wrap || !canvas) return;
+
+        const rot = ((currentRotation % 360) + 360) % 360;
+        const swap = (rot === 90 || rot === 270);
+        const natW = currentImageEl.naturalWidth || currentImageEl.width;
+        const natH = currentImageEl.naturalHeight || currentImageEl.height;
+        const rotW = swap ? natH : natW;
+        const rotH = swap ? natW : natH;
+
+        const maxDisplayW = 700;
+        const dispScale = Math.min(1, maxDisplayW / rotW);
+        const cw = Math.round(rotW * dispScale);
+        const ch = Math.round(rotH * dispScale);
+
+        canvas.width = cw;
+        canvas.height = ch;
+
+        const drawCropView = () => {
+            const ctx = canvas.getContext('2d');
+            ctx.save();
+            ctx.clearRect(0, 0, cw, ch);
+            ctx.translate(cw / 2, ch / 2);
+            ctx.rotate((rot * Math.PI) / 180);
+            const dw = swap ? ch : cw;
+            const dh = swap ? cw : ch;
+            ctx.drawImage(currentImageEl, -dw / 2, -dh / 2, dw, dh);
+            ctx.restore();
+
+            if (cropDraft && cropDraft.w > 0.02 && cropDraft.h > 0.02) {
+                ctx.fillStyle = 'rgba(0,0,0,0.45)';
+                ctx.fillRect(0, 0, cw, ch);
+                const rx = cropDraft.x * cw;
+                const ry = cropDraft.y * ch;
+                const rw = cropDraft.w * cw;
+                const rh = cropDraft.h * ch;
+
+                ctx.save();
+                ctx.beginPath();
+                ctx.rect(rx, ry, rw, rh);
+                ctx.clip();
+                ctx.translate(cw / 2, ch / 2);
+                ctx.rotate((rot * Math.PI) / 180);
+                ctx.drawImage(currentImageEl, -dw / 2, -dh / 2, dw, dh);
+                ctx.restore();
+
+                ctx.strokeStyle = '#f59e0b';
+                ctx.lineWidth = 2.5;
+                ctx.strokeRect(rx, ry, rw, rh);
+            }
+        };
+
+        cropDraft = currentCropRect ? { ...currentCropRect } : null;
+        drawCropView();
+        wrap.classList.remove('d-none');
+
+        let dragging = false;
+        let startX = 0, startY = 0;
+
+        const getNormPos = ev => {
+            const rect = canvas.getBoundingClientRect();
+            const clientX = ev.touches ? ev.touches[0].clientX : ev.clientX;
+            const clientY = ev.touches ? ev.touches[0].clientY : ev.clientY;
+            return {
+                x: Math.max(0, Math.min(1, (clientX - rect.left) / rect.width)),
+                y: Math.max(0, Math.min(1, (clientY - rect.top) / rect.height))
+            };
+        };
+
+        const onStart = ev => {
+            ev.preventDefault();
+            const p = getNormPos(ev);
+            dragging = true;
+            startX = p.x;
+            startY = p.y;
+            cropDraft = { x: p.x, y: p.y, w: 0, h: 0 };
+            drawCropView();
+        };
+        const onMove = ev => {
+            if (!dragging) return;
+            ev.preventDefault();
+            const p = getNormPos(ev);
+            cropDraft = {
+                x: Math.min(startX, p.x),
+                y: Math.min(startY, p.y),
+                w: Math.abs(p.x - startX),
+                h: Math.abs(p.y - startY)
+            };
+            drawCropView();
+        };
+        const onEnd = () => { dragging = false; };
+
+        canvas.onmousedown = onStart;
+        canvas.onmousemove = onMove;
+        canvas.onmouseup = onEnd;
+        canvas.ontouchstart = onStart;
+        canvas.ontouchmove = onMove;
+        canvas.ontouchend = onEnd;
     }
 
     function buildUnitOptionsHtml(selectedUnit) {
@@ -859,7 +1127,6 @@
             `;
             tbody.appendChild(tr);
 
-            // Wire autocomplete & live state sync
             const nameInput = tr.querySelector('.dn-item-name');
             const acBox = tr.querySelector('.dn-ac-dropdown');
             wireRowAutocomplete(nameInput, acBox, idx);
@@ -938,7 +1205,6 @@
                                     const nu = normalizeUnit(mat.unit);
                                     if (nu) currentItems[idx].unit = nu;
                                 }
-                                // Keep 1.00€ price per user requirement
                                 renderItemsTable();
                             }
                             dropdown.style.display = 'none';
@@ -1107,14 +1373,17 @@
         stopWebcam();
         currentImageEl = null;
         currentRotation = 0;
+        currentCropRect = null;
         currentItems = [];
         setOcrProgress(false);
         const fileInp = document.getElementById('dnCameraInput');
         const fileUpload = document.getElementById('dnFileInput');
         const previewBox = document.getElementById('dnImagePreviewBox');
+        const cropBox = document.getElementById('dnCropBox');
         if (fileInp) fileInp.value = '';
         if (fileUpload) fileUpload.value = '';
         if (previewBox) previewBox.classList.add('d-none');
+        if (cropBox) cropBox.classList.add('d-none');
         setStep(1);
     }
 
@@ -1122,7 +1391,6 @@
         const container = document.getElementById('dnWebcamContainer');
         const video = document.getElementById('dnWebcamVideo');
         if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || !video) {
-            // Fallback to native camera file picker
             document.getElementById('dnCameraInput')?.click();
             return;
         }
@@ -1135,7 +1403,6 @@
             video.srcObject = activeStream;
             container.classList.remove('d-none');
         } catch (err) {
-            // Fallback seamlessly to native camera/file picker if webcam permission blocked
             document.getElementById('dnCameraInput')?.click();
         }
     }
@@ -1154,6 +1421,7 @@
         img.onload = () => {
             currentImageEl = img;
             currentRotation = 0;
+            currentCropRect = null;
             const previewBox = document.getElementById('dnImagePreviewBox');
             const previewRaw = document.getElementById('dnPreviewOriginal');
             if (previewBox) previewBox.classList.remove('d-none');
@@ -1183,11 +1451,33 @@
         document.getElementById('dnRotateBtn')?.addEventListener('click', () => {
             if (!currentImageEl) return;
             currentRotation = (currentRotation + 90) % 360;
+            currentCropRect = null;
             runOcrOnCurrentImage();
         });
         document.getElementById('dnRotateStep2Btn')?.addEventListener('click', () => {
             if (!currentImageEl) return;
             currentRotation = (currentRotation + 90) % 360;
+            currentCropRect = null;
+            runOcrOnCurrentImage();
+        });
+
+        document.getElementById('dnOpenCropBtn')?.addEventListener('click', openCropMode);
+        document.getElementById('dnCancelCropBtn')?.addEventListener('click', () => {
+            document.getElementById('dnCropBox')?.classList.add('d-none');
+        });
+        document.getElementById('dnApplyCropBtn')?.addEventListener('click', () => {
+            if (cropDraft && cropDraft.w > 0.03 && cropDraft.h > 0.03) {
+                currentCropRect = { ...cropDraft };
+            }
+            document.getElementById('dnCropBox')?.classList.add('d-none');
+            setStep(1);
+            runOcrOnCurrentImage();
+        });
+        document.getElementById('dnResetCropBtn')?.addEventListener('click', () => {
+            currentCropRect = null;
+            cropDraft = null;
+            document.getElementById('dnCropBox')?.classList.add('d-none');
+            setStep(1);
             runOcrOnCurrentImage();
         });
 

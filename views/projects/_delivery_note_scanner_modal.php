@@ -97,11 +97,33 @@ $dnCsrf = $_SESSION['csrf_token'] ?? '';
             </div>
             <div class="col-md-4 text-center">
               <img id="dnPreviewThumb" src="" alt="Επεξεργασμένο δελτίο" class="img-thumbnail mb-2" style="max-height:115px;cursor:pointer;" onclick="window.open(this.src, '_blank')" title="Προβολή επεξεργασμένης εικόνας">
-              <div>
-                <button type="button" id="dnRotateStep2Btn" class="btn btn-xs btn-outline-secondary btn-sm">
-                  <i class="fas fa-redo me-1"></i>Περιστροφή 90°
+              <div class="d-flex flex-wrap justify-content-center gap-1">
+                <button type="button" id="dnOpenCropBtn" class="btn btn-outline-warning btn-sm" title="Επιλέξτε μόνο τον πίνακα υλικών">
+                  <i class="fas fa-crop-alt me-1"></i>Επιλογή Πίνακα
+                </button>
+                <button type="button" id="dnRotateStep2Btn" class="btn btn-outline-secondary btn-sm">
+                  <i class="fas fa-redo me-1"></i>90°
                 </button>
               </div>
+            </div>
+          </div>
+
+          <!-- Interactive Crop Panel (hidden until clicked) -->
+          <div id="dnCropBox" class="d-none border border-warning rounded p-2 bg-light text-center mb-3">
+            <div class="small fw-semibold text-dark mb-2">
+              <i class="fas fa-crop-alt text-warning me-1"></i>Σύρετε με το δάχτυλο ή το ποντίκι ένα πλαίσιο γύρω από <strong>μόνο τον πίνακα των υλικών</strong>:
+            </div>
+            <canvas id="dnCropCanvas" class="border rounded bg-white mb-2" style="max-width:100%;touch-action:none;cursor:crosshair;"></canvas>
+            <div class="d-flex justify-content-center gap-2">
+              <button type="button" id="dnApplyCropBtn" class="btn btn-sm btn-warning fw-bold">
+                <i class="fas fa-check me-1"></i>Σάρωση Επιλογής
+              </button>
+              <button type="button" id="dnResetCropBtn" class="btn btn-sm btn-outline-secondary">
+                Όλη η Εικόνα
+              </button>
+              <button type="button" id="dnCancelCropBtn" class="btn btn-sm btn-outline-dark">
+                Άκυρο
+              </button>
             </div>
           </div>
 
