@@ -164,6 +164,7 @@ class QuoteController extends BaseController {
             'status' => $_POST['status'] ?? 'draft',
             'notes' => trim($_POST['notes'] ?? ''),
             'terms' => trim($_POST['terms'] ?? ''),
+            'payment_terms' => trim($_POST['payment_terms'] ?? ''),
             'created_by' => $user['id']
         ];
         
@@ -304,7 +305,8 @@ class QuoteController extends BaseController {
             'total_amount' => (float)($_POST['total_amount'] ?? 0),
             'status' => $_POST['status'] ?? 'draft',
             'notes' => trim($_POST['notes'] ?? ''),
-            'terms' => trim($_POST['terms'] ?? '')
+            'terms' => trim($_POST['terms'] ?? ''),
+            'payment_terms' => trim($_POST['payment_terms'] ?? '')
         ];
         
         $database = new Database();

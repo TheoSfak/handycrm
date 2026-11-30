@@ -1,5 +1,20 @@
 # HandyCRM - Change Log
 
+## [1.8.58] - 2026-11-30
+### Added
+- **Νέα Executive Corporate Σχεδίαση PDF Προσφορών (`/quotes`)**:
+  - Υλοποιήθηκε το **Executive Corporate (Mockup 1)** layout 2+ σελίδων Α4 στο [QuoteExportController.php](controllers/QuoteExportController.php), εναρμονισμένο με τις προσφορές συντήρησης (εξώφυλλο με γεωμετρικά SVG, κάρτα πελάτη, αντικείμενο προσφοράς, αναλυτικός πίνακας ειδών με αυτόματη σελιδοποίηση, πορτοκαλί σύνολο και πλαίσιο αποδοχής πελάτη).
+  - Η παραγωγή PDF εκτελείται μέσω **Puppeteer** (`scripts/generate_pdf_puppeteer.js`) με αυτόματο fallback σε **TCPDF**, τόσο στην εξαγωγή PDF όσο και στην αποστολή email.
+  - Δυναμική άντληση λογότυπου, επωνυμίας, διεύθυνσης, τηλεφώνων, email, ΑΦΜ, ιστοσελίδας και νόμιμου εκπροσώπου από τα **Settings** σε κάθε εξαγωγή.
+- **Επεξεργάσιμοι Όροι & Τρόπος Πληρωμής στις Προσφορές**:
+  - Προστέθηκε migration [029_add_payment_terms_to_quotes.sql](migrations/029_add_payment_terms_to_quotes.sql) για τη στήλη `payment_terms` στον πίνακα `quotes` (με αυτόματο έλεγχο συμβατότητας στο [Quote.php](models/Quote.php)).
+  - Προ-συμπληρωμένα και πλήρως επεξεργάσιμα πεδία στις φόρμες δημιουργίας και επεξεργασίας προσφοράς ([create.php](views/quotes/create.php), [edit.php](views/quotes/edit.php), [QuoteController.php](controllers/QuoteController.php)): **Τρόπος Πληρωμής** (`30 ημέρες πίστωση`) και **Όροι και Προϋποθέσεις** (`Οι αναγραφόμενες τιμές είναι χωρίς Φ.Π.Α. 24%.`).
+
+### Fixed
+- **Προβολή & Στοιχεία Πελάτη Προσφοράς**:
+  - Ενημερώθηκε το [view.php](views/quotes/view.php) ώστε να εμφανίζει τον **Τρόπο Πληρωμής** και να προβάλλει σωστά την ενότητα σημειώσεων/όρων όταν έχουν συμπληρωθεί μόνο οι όροι ή ο τρόπος πληρωμής.
+  - Εμπλουτίστηκαν τα `Quote::getWithDetails()` και `Quote::getBySlug()` με τα `customer_vat`, `customer_mobile`, `customer_city` και `customer_postal_code` και διορθώθηκε η ανάγνωση `company_tax_id` στο `QuoteExportController`.
+
 ## [1.8.57] - 2026-11-27
 ### Fixed
 - **Επεξεργασία Εργασίας Έργου — Φόρτωση Ονόματος Εξωτερικού Τεχνικού**:

@@ -144,12 +144,16 @@
         </div>
         
         <!-- Notes and Terms -->
-        <?php if (!empty($quote['notes']) || !empty($quote['terms'])): ?>
+        <?php if (!empty($quote['notes']) || !empty($quote['terms_conditions']) || !empty($quote['payment_terms'])): ?>
         <div class="card mb-4">
             <div class="card-header">
                 <h5 class="mb-0"><?= __('quotes.notes_terms') ?></h5>
             </div>
             <div class="card-body">
+                <?php if (!empty($quote['payment_terms'])): ?>
+                    <h6>Τρόπος Πληρωμής</h6>
+                    <p><?= htmlspecialchars($quote['payment_terms']) ?></p>
+                <?php endif; ?>
                 <?php if (!empty($quote['notes'])): ?>
                     <h6><?= __('quotes.notes') ?></h6>
                     <p><?= nl2br(htmlspecialchars($quote['notes'])) ?></p>

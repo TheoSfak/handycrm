@@ -123,14 +123,29 @@
                     <h5 class="mb-0"><?= __('quotes.notes_terms') ?></h5>
                 </div>
                 <div class="card-body">
+                    <?php
+                        $paymentTermsVal = (array_key_exists('payment_terms', $quote) && $quote['payment_terms'] !== null)
+                            ? $quote['payment_terms']
+                            : Quote::DEFAULT_PAYMENT_TERMS;
+                        $termsVal = (array_key_exists('terms_conditions', $quote) && $quote['terms_conditions'] !== null)
+                            ? $quote['terms_conditions']
+                            : Quote::DEFAULT_TERMS;
+                    ?>
+                    <div class="mb-3">
+                        <label for="payment_terms" class="form-label">Τρόπος Πληρωμής</label>
+                        <input type="text" class="form-control" id="payment_terms" name="payment_terms"
+                               value="<?= htmlspecialchars($paymentTermsVal) ?>"
+                               placeholder="π.χ. 30 ημέρες πίστωση">
+                    </div>
+
+                    <div class="mb-3">
+                        <label for="terms" class="form-label"><?= __('quotes.terms_conditions') ?></label>
+                        <textarea class="form-control" id="terms" name="terms" rows="3"><?= htmlspecialchars($termsVal) ?></textarea>
+                    </div>
+
                     <div class="mb-3">
                         <label for="notes" class="form-label"><?= __('quotes.notes') ?></label>
                         <textarea class="form-control" id="notes" name="notes" rows="3"><?= htmlspecialchars($quote['notes'] ?? '') ?></textarea>
-                    </div>
-                    
-                    <div class="mb-3">
-                        <label for="terms" class="form-label"><?= __('quotes.terms_conditions') ?></label>
-                        <textarea class="form-control" id="terms" name="terms" rows="3"><?= htmlspecialchars($quote['terms_conditions'] ?? '') ?></textarea>
                     </div>
                 </div>
             </div>

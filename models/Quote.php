@@ -6,6 +6,27 @@
 
 class Quote extends BaseModel {
     protected $table = 'quotes';
+    public const DEFAULT_TERMS = 'Οι αναγραφόμενες τιμές είναι χωρίς Φ.Π.Α. 24%.';
+    public const DEFAULT_PAYMENT_TERMS = '30 ημέρες πίστωση';
+    private static bool $paymentTermsChecked = false;
+
+    /**
+     * Ensure quotes.payment_terms column exists even before cache-triggered AutoMigration runs.
+     */
+    private function ensurePaymentTermsColumn($db): void {
+        if (self::$paymentTermsChecked) {
+            return;
+        }
+        self::$paymentTermsChecked = true;
+        try {
+            $stmt = $db->query("SHOW COLUMNS FROM {$this->table} LIKE 'payment_terms'");
+            if ($stmt && $stmt->rowCount() === 0) {
+                $db->exec("ALTER TABLE {$this->table} ADD COLUMN payment_terms VARCHAR(255) DEFAULT '30 ημέρες πίστωση' AFTER terms_conditions");
+            }
+        } catch (PDOException $e) {
+            error_log("Quote ensurePaymentTermsColumn error: " . $e->getMessage());
+        }
+    }
     
     /**
      * Get quote with customer and items details
@@ -13,6 +34,7 @@ class Quote extends BaseModel {
     public function getWithDetails($id) {
         $database = new Database();
         $db = $database->connect();
+        $this->ensurePaymentTermsColumn($db);
         
         try {
             $sql = "SELECT q.*, 
@@ -21,8 +43,12 @@ class Quote extends BaseModel {
                            c.company_name as customer_company_name,
                            c.customer_type,
                            c.phone as customer_phone,
+                           c.mobile as customer_mobile,
                            c.email as customer_email,
                            c.address as customer_address,
+                           c.city as customer_city,
+                           c.postal_code as customer_postal_code,
+                           c.tax_id as customer_vat,
                            creator.first_name as creator_first_name,
                            creator.last_name as creator_last_name
                     FROM {$this->table} q 
@@ -177,14 +203,15 @@ class Quote extends BaseModel {
     public function create($data) {
         $database = new Database();
         $db = $database->connect();
+        $this->ensurePaymentTermsColumn($db);
         
         try {
             // Map tax_rate/tax_amount to vat_rate/vat_amount (database column names)
             // Map terms to terms_conditions
             $sql = "INSERT INTO {$this->table} (
                         quote_number, title, description, customer_id, valid_until,
-                        subtotal, vat_rate, vat_amount, total_amount, status, notes, terms_conditions, created_by
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
+                        subtotal, vat_rate, vat_amount, total_amount, status, notes, terms_conditions, payment_terms, created_by
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
             
             $stmt = $db->prepare($sql);
             $stmt->execute([
@@ -200,6 +227,7 @@ class Quote extends BaseModel {
                 $data['status'],
                 $data['notes'] ?? '',
                 $data['terms'] ?? '',
+                $data['payment_terms'] ?? self::DEFAULT_PAYMENT_TERMS,
                 $data['created_by']
             ]);
             
@@ -217,6 +245,7 @@ class Quote extends BaseModel {
     public function update($id, $data) {
         $database = new Database();
         $db = $database->connect();
+        $this->ensurePaymentTermsColumn($db);
         
         try {
             // Map tax_rate/tax_amount to vat_rate/vat_amount (database column names)
@@ -232,7 +261,8 @@ class Quote extends BaseModel {
                         total_amount = ?, 
                         status = ?, 
                         notes = ?, 
-                        terms_conditions = ?
+                        terms_conditions = ?,
+                        payment_terms = ?
                     WHERE id = ?";
             
             $stmt = $db->prepare($sql);
@@ -248,6 +278,7 @@ class Quote extends BaseModel {
                 $data['status'],
                 $data['notes'] ?? '',
                 $data['terms'] ?? '',
+                $data['payment_terms'] ?? '',
                 $id
             ]);
             
@@ -301,7 +332,11 @@ class Quote extends BaseModel {
                        c.customer_type,
                        c.email as customer_email,
                        c.phone as customer_phone,
+                       c.mobile as customer_mobile,
                        c.address as customer_address,
+                       c.city as customer_city,
+                       c.postal_code as customer_postal_code,
+                       c.tax_id as customer_vat,
                        u.first_name as creator_first_name,
                        u.last_name as creator_last_name
                 FROM {$this->table} q

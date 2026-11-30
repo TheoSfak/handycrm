@@ -116,13 +116,20 @@
                 </div>
                 <div class="card-body">
                     <div class="mb-3">
-                        <label for="notes" class="form-label"><?= __('quotes.notes') ?></label>
-                        <textarea class="form-control" id="notes" name="notes" rows="3"></textarea>
+                        <label for="payment_terms" class="form-label">Τρόπος Πληρωμής</label>
+                        <input type="text" class="form-control" id="payment_terms" name="payment_terms"
+                               value="<?= htmlspecialchars($_SESSION['old_input']['payment_terms'] ?? Quote::DEFAULT_PAYMENT_TERMS) ?>"
+                               placeholder="π.χ. 30 ημέρες πίστωση">
                     </div>
-                    
+
                     <div class="mb-3">
                         <label for="terms" class="form-label"><?= __('quotes.terms_conditions') ?></label>
-                        <textarea class="form-control" id="terms" name="terms" rows="3"></textarea>
+                        <textarea class="form-control" id="terms" name="terms" rows="3"><?= htmlspecialchars($_SESSION['old_input']['terms'] ?? Quote::DEFAULT_TERMS) ?></textarea>
+                    </div>
+
+                    <div class="mb-3">
+                        <label for="notes" class="form-label"><?= __('quotes.notes') ?></label>
+                        <textarea class="form-control" id="notes" name="notes" rows="3"><?= htmlspecialchars($_SESSION['old_input']['notes'] ?? '') ?></textarea>
                     </div>
                 </div>
             </div>
