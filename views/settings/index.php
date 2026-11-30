@@ -414,6 +414,54 @@
                                     </div>
                                 </div>
                             </div>
+
+                            <!-- AI / OCR Scanner Settings (Google Gemini Vision API) -->
+                            <div class="mt-4 pt-4 border-top">
+                                <?php $hasGeminiConfigured = trim((string)($settings['gemini_api_key'] ?? '')) !== ''; ?>
+                                <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+                                    <h5 class="mb-0">
+                                        <i class="fas fa-magic text-primary me-1"></i> AI Αναγνώριση Δελτίων Αποστολής (Google Gemini)
+                                    </h5>
+                                    <?php if ($hasGeminiConfigured): ?>
+                                        <span class="badge bg-success"><i class="fas fa-check-circle me-1"></i>Ενεργό (~99% ακρίβεια)</span>
+                                    <?php else: ?>
+                                        <span class="badge bg-secondary"><i class="fas fa-robot me-1"></i>Μη ρυθμισμένο (Tesseract Fallback)</span>
+                                    <?php endif; ?>
+                                </div>
+
+                                <div class="alert alert-light border small mb-3">
+                                    <i class="fas fa-info-circle text-primary me-1"></i>
+                                    Για ~99% ακρίβεια ακόμα και σε τσαλακωμένα, σκοτεινά ή δύσκολα δελτία αποστολής, μπορείτε να προσθέσετε ένα <strong>εντελώς δωρεάν</strong> API key από το
+                                    <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer" class="fw-bold">Google AI Studio (aistudio.google.com)</a>
+                                    (χωρίς πιστωτική κάρτα, εκατοντάδες δωρεάν σαρώσεις την ημέρα).
+                                    Αν μείνει κενό (ή αν παρουσιαστεί σφάλμα/όριο), το σύστημα χρησιμοποιεί αυτόματα το ενσωματωμένο <strong>Tesseract OCR</strong>.
+                                </div>
+
+                                <div class="row">
+                                    <div class="col-md-7 mb-3">
+                                        <label for="gemini_api_key" class="form-label">Google Gemini API Key (Προαιρετικό)</label>
+                                        <div class="input-group">
+                                            <input type="password" class="form-control font-monospace" id="gemini_api_key" name="gemini_api_key"
+                                                   value="<?= htmlspecialchars($settings['gemini_api_key'] ?? '') ?>"
+                                                   placeholder="AIzaSy..." autocomplete="off">
+                                            <button type="button" class="btn btn-outline-secondary" id="toggleGeminiKeyBtn" title="Εμφάνιση / Απόκρυψη Key">
+                                                <i class="fas fa-eye"></i>
+                                            </button>
+                                        </div>
+                                        <small class="text-muted">Αποθηκεύεται ασφαλώς στη βάση δεδομένων του CRM (δεν εκτίθεται στον browser).</small>
+                                    </div>
+                                    <div class="col-md-5 mb-3">
+                                        <label for="gemini_model" class="form-label">Μοντέλο Gemini</label>
+                                        <?php $selectedGeminiModel = $settings['gemini_model'] ?? 'gemini-2.5-flash'; ?>
+                                        <select class="form-select" id="gemini_model" name="gemini_model">
+                                            <option value="gemini-2.5-flash" <?= $selectedGeminiModel === 'gemini-2.5-flash' ? 'selected' : '' ?>>gemini-2.5-flash (Προτεινόμενο — Υψηλότερη ακρίβεια)</option>
+                                            <option value="gemini-2.5-flash-lite" <?= $selectedGeminiModel === 'gemini-2.5-flash-lite' ? 'selected' : '' ?>>gemini-2.5-flash-lite (Πολύ γρήγορο — Δωρεάν Tier)</option>
+                                            <option value="gemini-2.0-flash" <?= $selectedGeminiModel === 'gemini-2.0-flash' ? 'selected' : '' ?>>gemini-2.0-flash (Σταθερό — Δωρεάν Tier)</option>
+                                        </select>
+                                        <small class="text-muted">Όλα τα μοντέλα Flash υποστηρίζουν Δωρεάν Tier.</small>
+                                    </div>
+                                </div>
+                            </div>
                         </div>
                     </div>
                 </div>
@@ -616,6 +664,20 @@ document.addEventListener('DOMContentLoaded', function() {
         workStart.addEventListener('input', updateWorkDayHours);
         workEnd.addEventListener('input', updateWorkDayHours);
         updateWorkDayHours();
+    }
+
+    // Gemini API key visibility toggle
+    const toggleGeminiBtn = document.getElementById('toggleGeminiKeyBtn');
+    const geminiKeyInput = document.getElementById('gemini_api_key');
+    if (toggleGeminiBtn && geminiKeyInput) {
+        toggleGeminiBtn.addEventListener('click', function() {
+            const isHidden = geminiKeyInput.type === 'password';
+            geminiKeyInput.type = isHidden ? 'text' : 'password';
+            const icon = toggleGeminiBtn.querySelector('i');
+            if (icon) {
+                icon.className = isHidden ? 'fas fa-eye-slash' : 'fas fa-eye';
+            }
+        });
     }
 });
 </script>

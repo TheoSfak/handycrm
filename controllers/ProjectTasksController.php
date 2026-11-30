@@ -1190,6 +1190,106 @@ class ProjectTasksController extends BaseController {
     }
 
     /**
+     * Scan a delivery note image or PDF using Google Gemini Vision API (when configured).
+     * Returns fallback=true when no key is saved or if Gemini fails so the UI falls back to Tesseract.js.
+     * POST /projects/{project_id}/tasks/scan-delivery-note-ai
+     */
+    public function scanDeliveryNoteWithAi($projectId) {
+        $this->checkAuth();
+        header('Content-Type: application/json; charset=utf-8');
+
+        if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+            echo json_encode(['success' => false, 'fallback' => true, 'message' => 'Μη έγκυρη μέθοδος']);
+            return;
+        }
+
+        try {
+            $this->validateCsrfToken();
+        } catch (Exception $e) {
+            echo json_encode(['success' => false, 'fallback' => false, 'message' => 'Μη έγκυρο token ασφαλείας.']);
+            return;
+        }
+
+        require_once __DIR__ . '/../classes/GeminiDeliveryNoteService.php';
+
+        if (!GeminiDeliveryNoteService::isConfigured()) {
+            echo json_encode([
+                'success' => false,
+                'fallback' => true,
+                'message' => 'Δεν έχει ρυθμιστεί Google Gemini API key.'
+            ]);
+            return;
+        }
+
+        if (empty($_FILES['file']) || $_FILES['file']['error'] !== UPLOAD_ERR_OK) {
+            echo json_encode([
+                'success' => false,
+                'fallback' => true,
+                'message' => 'Δεν βρέθηκε έγκυρο αρχείο εικόνας/PDF.'
+            ]);
+            return;
+        }
+
+        $maxBytes = 12 * 1024 * 1024;
+        if ((int)($_FILES['file']['size'] ?? 0) > $maxBytes) {
+            echo json_encode([
+                'success' => false,
+                'fallback' => true,
+                'message' => 'Το αρχείο υπερβαίνει τα 12MB για αποστολή στο AI.'
+            ]);
+            return;
+        }
+
+        $tmpPath = $_FILES['file']['tmp_name'];
+        $mimeType = '';
+        if (function_exists('finfo_open')) {
+            $finfo = finfo_open(FILEINFO_MIME_TYPE);
+            if ($finfo) {
+                $mimeType = (string)finfo_file($finfo, $tmpPath);
+                finfo_close($finfo);
+            }
+        }
+        if ($mimeType === '' && !empty($_FILES['file']['type'])) {
+            $mimeType = (string)$_FILES['file']['type'];
+        }
+        if ($mimeType === 'image/jpg') {
+            $mimeType = 'image/jpeg';
+        }
+
+        $allowedMimes = ['image/jpeg', 'image/png', 'image/webp', 'application/pdf'];
+        if (!in_array($mimeType, $allowedMimes, true)) {
+            echo json_encode([
+                'success' => false,
+                'fallback' => true,
+                'message' => 'Μη υποστηριζόμενος τύπος αρχείου (' . $mimeType . ').'
+            ]);
+            return;
+        }
+
+        $binary = file_get_contents($tmpPath);
+        if ($binary === false || $binary === '') {
+            echo json_encode([
+                'success' => false,
+                'fallback' => true,
+                'message' => 'Αποτυχία ανάγνωσης ανεβασμένου αρχείου.'
+            ]);
+            return;
+        }
+
+        $result = GeminiDeliveryNoteService::scanBinaryContent($binary, $mimeType);
+        if (!empty($result['success'])) {
+            echo json_encode($result, JSON_UNESCAPED_UNICODE);
+            return;
+        }
+
+        echo json_encode([
+            'success' => false,
+            'fallback' => !empty($result['fallback']),
+            'message' => $result['error'] ?? 'Αποτυχία Gemini AI.'
+        ], JSON_UNESCAPED_UNICODE);
+    }
+
+    /**
      * Import scanned delivery note materials into an existing task or a new task on the chosen date.
      * POST /projects/{project_id}/tasks/import-delivery-note
      */

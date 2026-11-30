@@ -299,6 +299,8 @@ if ($currentRoute === '/' || $currentRoute === '/dashboard') {
             $tasksController->tasksByDate($projectId);
         } elseif (preg_match('/\/projects\/(\d+)\/tasks\/parse-pdf-delivery-note/', $currentRoute) && $_SERVER['REQUEST_METHOD'] === 'POST') {
             $tasksController->parsePdfDeliveryNote($projectId);
+        } elseif (preg_match('/\/projects\/(\d+)\/tasks\/scan-delivery-note-ai/', $currentRoute) && $_SERVER['REQUEST_METHOD'] === 'POST') {
+            $tasksController->scanDeliveryNoteWithAi($projectId);
         } elseif (preg_match('/\/projects\/(\d+)\/tasks\/import-delivery-note/', $currentRoute) && $_SERVER['REQUEST_METHOD'] === 'POST') {
             $tasksController->importDeliveryNote($projectId);
         } elseif (preg_match('/\/projects\/(\d+)\/tasks\/export-csv/', $currentRoute)) {

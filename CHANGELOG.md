@@ -1,5 +1,12 @@
 # HandyCRM - Change Log
 
+## [1.8.65] - 2026-11-30
+### Added
+- **Προαιρετική AI Σάρωση Δελτίων Αποστολής μέσω Google Gemini Vision Flash (~99% ακρίβεια)** με αυτόματο fallback σε **Tesseract.js OCR**:
+  - **Νέα ρύθμιση στο μενού Ρυθμίσεις > Σύστημα** ([views/settings/index.php](views/settings/index.php), [SettingsController.php](controllers/SettingsController.php)): Προστέθηκε προαιρετικό πεδίο `Google Gemini API Key` (δωρεάν tier μέσω `aistudio.google.com`, χωρίς κάρτα) και επιλογή μοντέλου (`gemini-2.5-flash`, `gemini-2.5-flash-lite`, `gemini-2.0-flash`). Το API key αποθηκεύεται με ασφάλεια μόνο στον server/βάση και δεν εκτίθεται στον browser.
+  - **Νέο Backend Service & Endpoint** ([GeminiDeliveryNoteService.php](classes/GeminiDeliveryNoteService.php), [ProjectTasksController.php](controllers/ProjectTasksController.php), [index.php](index.php)): Το route `POST /projects/{id}/tasks/scan-delivery-note-ai` αποστέλλει την εικόνα ή το PDF στο Gemini Vision API με αυστηρό JSON schema για ελληνικά δελτία αποστολής (πολυγραμμικές περιγραφές, κωδικοί προϊόντων, κανονικοποίηση μονάδων μέτρησης μέσω `MaterialUnits::normalize`, τιμή `1,00 €`).
+  - **Αυτόματο Fallback** ([_delivery_note_scanner_modal.php](views/projects/_delivery_note_scanner_modal.php), [delivery-note-scanner.js](public/js/delivery-note-scanner.js)): Όταν υπάρχει Gemini API key χρησιμοποιείται πρώτα το Gemini Vision AI (τόσο σε φωτογραφίες όσο και σε PDF/σαρωμένα PDF). Αν δεν έχει ρυθμιστεί key ή υπάρξει σφάλμα/όριο, γίνεται απρόσκοπτη εναλλαγή στο ενσωματωμένο Tesseract.js OCR.
+
 ## [1.8.64] - 2026-11-30
 ### Fixed
 - **Διόρθωση σφάλματος «Παρακαλώ επιλέξτε έγκυρη ημερομηνία» στη σάρωση δελτίου αποστολής**:

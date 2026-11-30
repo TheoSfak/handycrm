@@ -47,7 +47,9 @@ class SettingsController extends BaseController {
             'work_day_end' => '15:30',
             'maintenance_price_1_transformer' => '400.00',
             'maintenance_price_2_transformers' => '600.00',
-            'maintenance_price_3_transformers' => '900.00'
+            'maintenance_price_3_transformers' => '900.00',
+            'gemini_api_key' => '',
+            'gemini_model' => 'gemini-2.5-flash'
         ];
         
         foreach ($defaults as $key => $value) {
@@ -137,7 +139,9 @@ class SettingsController extends BaseController {
                 'date_format',
                 'items_per_page',
                 'work_day_start',
-                'work_day_end'
+                'work_day_end',
+                'gemini_api_key',
+                'gemini_model'
             ];
             
             // Maintenance pricing settings (stored in smtp_settings table)

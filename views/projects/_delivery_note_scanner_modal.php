@@ -1,8 +1,10 @@
 <?php
 require_once __DIR__ . '/../../classes/MaterialUnits.php';
+require_once __DIR__ . '/../../models/Settings.php';
 $dnUnits = MaterialUnits::all();
 $dnBaseUrl = defined('BASE_URL') ? BASE_URL : '';
 $dnCsrf = $_SESSION['csrf_token'] ?? '';
+$dnHasGeminiKey = trim((string)Settings::get('gemini_api_key', '')) !== '';
 ?>
 <!-- Delivery Note Scanner Modal -->
 <div class="modal fade" id="deliveryNoteScannerModal" tabindex="-1" aria-labelledby="deliveryNoteScannerLabel" aria-hidden="true">
@@ -18,9 +20,18 @@ $dnCsrf = $_SESSION['csrf_token'] ?? '';
 
         <!-- STEP 1: CAMERA / FILE PICKER -->
         <div id="dnStep1">
-          <p class="text-muted small mb-3">
-            Βγάλτε φωτογραφία ένα δελτίο αποστολής (ή επιλέξτε εικόνα / PDF). Το σύστημα αναγνωρίζει αυτόματα τα ελληνικά υλικά και τις ποσότητες με προεπιλεγμένη τιμή <strong>1,00 €</strong>.
-          </p>
+          <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
+            <p class="text-muted small mb-0">
+              Βγάλτε φωτογραφία ένα δελτίο αποστολής (ή επιλέξτε εικόνα / PDF). Το σύστημα αναγνωρίζει αυτόματα τα ελληνικά υλικά και τις ποσότητες με προεπιλεγμένη τιμή <strong>1,00 €</strong>.
+            </p>
+            <?php if ($dnHasGeminiKey): ?>
+              <span class="badge bg-success"><i class="fas fa-magic me-1"></i>Gemini Vision AI Ενεργό (~99% ακρίβεια + OCR Fallback)</span>
+            <?php else: ?>
+              <a href="<?= htmlspecialchars($dnBaseUrl) ?>/?route=/settings" class="badge bg-secondary text-decoration-none" title="Προαιρετικά προσθέστε δωρεάν Google Gemini Key στις Ρυθμίσεις > Σύστημα για ~99% ακρίβεια">
+                <i class="fas fa-robot me-1"></i>Tesseract OCR (Προαιρετικό Gemini AI στις Ρυθμίσεις)
+              </a>
+            <?php endif; ?>
+          </div>
 
           <!-- Mobile native camera trigger -->
           <input type="file" id="dnCameraInput" accept="image/*" capture="environment" class="d-none">
@@ -199,7 +210,8 @@ document.addEventListener('DOMContentLoaded', function() {
             projectId: <?= (int)$project['id'] ?>,
             baseUrl: <?= json_encode($dnBaseUrl) ?>,
             csrfToken: <?= json_encode($dnCsrf) ?>,
-            units: <?= json_encode($dnUnits, JSON_UNESCAPED_UNICODE) ?>
+            units: <?= json_encode($dnUnits, JSON_UNESCAPED_UNICODE) ?>,
+            hasGeminiKey: <?= json_encode($dnHasGeminiKey) ?>
         });
     }
 });

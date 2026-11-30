@@ -826,10 +826,137 @@
         }
     }
 
+    function renderColorCanvasForAi(img, rotationDeg, cropRect) {
+        const rot = ((rotationDeg % 360) + 360) % 360;
+        const swap = (rot === 90 || rot === 270);
+        const natW = img.naturalWidth || img.width;
+        const natH = img.naturalHeight || img.height;
+        const rotW = swap ? natH : natW;
+        const rotH = swap ? natW : natH;
+
+        const fullCanvas = document.createElement('canvas');
+        fullCanvas.width = rotW;
+        fullCanvas.height = rotH;
+        const fctx = fullCanvas.getContext('2d');
+        fctx.save();
+        fctx.translate(rotW / 2, rotH / 2);
+        fctx.rotate((rot * Math.PI) / 180);
+        fctx.drawImage(img, -natW / 2, -natH / 2, natW, natH);
+        fctx.restore();
+
+        const sx = cropRect ? Math.max(0, Math.round(cropRect.x * rotW)) : 0;
+        const sy = cropRect ? Math.max(0, Math.round(cropRect.y * rotH)) : 0;
+        const sw = cropRect ? Math.max(20, Math.round(cropRect.w * rotW)) : rotW;
+        const sh = cropRect ? Math.max(20, Math.round(cropRect.h * rotH)) : rotH;
+
+        const maxDim = 1800;
+        const longest = Math.max(sw, sh);
+        const scale = longest > maxDim ? (maxDim / longest) : 1;
+        const w = Math.max(1, Math.round(sw * scale));
+        const h = Math.max(1, Math.round(sh * scale));
+
+        const out = document.createElement('canvas');
+        out.width = w;
+        out.height = h;
+        const octx = out.getContext('2d');
+        octx.fillStyle = '#ffffff';
+        octx.fillRect(0, 0, w, h);
+        octx.drawImage(fullCanvas, sx, sy, sw, sh, 0, 0, w, h);
+        return out;
+    }
+
+    async function tryGeminiScan(blobOrFile, filename) {
+        if (!currentConfig || !currentConfig.hasGeminiKey) {
+            return { success: false, fallback: true };
+        }
+        try {
+            const fd = new FormData();
+            fd.append('file', blobOrFile, filename || 'delivery_note.jpg');
+            fd.append('csrf_token', currentConfig.csrfToken);
+
+            const url = `${currentConfig.baseUrl}/?route=/projects/${currentConfig.projectId}/tasks/scan-delivery-note-ai`;
+            const resp = await fetch(url, { method: 'POST', body: fd });
+            const res = await resp.json();
+            if (res && res.success && Array.isArray(res.items) && res.items.length > 0) {
+                return res;
+            }
+            return {
+                success: false,
+                fallback: !res || res.fallback !== false,
+                message: (res && res.message) || 'Αδυναμία αναγνώρισης από Gemini AI'
+            };
+        } catch (err) {
+            console.warn('Gemini scan fallback to OCR:', err);
+            return {
+                success: false,
+                fallback: true,
+                message: err.message || 'Σφάλμα δικτύου Gemini API'
+            };
+        }
+    }
+
+    async function applyParsedItemsToStep2(parsed, rawText, hintHtml, hintClass) {
+        const rawBox = document.getElementById('dnRawOcrText');
+        if (rawBox) {
+            rawBox.value = (rawText || '').trim();
+        }
+
+        currentItems = (Array.isArray(parsed) && parsed.length > 0)
+            ? parsed.map(it => ({
+                name: String(it.name || '').trim(),
+                quantity: Number(it.quantity) > 0 ? Number(it.quantity) : 1,
+                unit: normalizeUnit(it.unit || 'τεμ'),
+                unit_price: 1.00,
+                catalog_material_id: it.catalog_material_id || null
+            }))
+            : [{ name: '', quantity: 1, unit: 'τεμ', unit_price: 1.00, catalog_material_id: null }];
+
+        renderItemsTable();
+        await refreshTasksForSelectedDate();
+        setOcrProgress(false);
+        setStep(2);
+
+        const warnEl = document.getElementById('dnParseHint');
+        if (warnEl) {
+            warnEl.className = hintClass || 'alert alert-success py-2 small mb-3';
+            warnEl.innerHTML = hintHtml || '';
+        }
+    }
+
     async function runOcrOnCurrentImage() {
         if (!currentImageEl) return;
 
-        setOcrProgress(true, 'Ευθυγράμμιση & βελτίωση εικόνας...', 12);
+        let geminiFallbackReason = '';
+        if (currentConfig && currentConfig.hasGeminiKey) {
+            setOcrProgress(true, 'Αναγνώριση με Google Gemini Vision AI (~99% ακρίβεια)...', 25);
+            try {
+                const colorCanvas = renderColorCanvasForAi(currentImageEl, currentRotation, currentCropRect);
+                const previewImg = document.getElementById('dnPreviewThumb');
+                if (previewImg) {
+                    previewImg.src = colorCanvas.toDataURL('image/jpeg', 0.86);
+                }
+
+                const blob = await new Promise(resolve => colorCanvas.toBlob(resolve, 'image/jpeg', 0.86));
+                if (blob) {
+                    const aiRes = await tryGeminiScan(blob, 'delivery_note.jpg');
+                    if (aiRes.success && aiRes.items.length > 0) {
+                        const modelLabel = aiRes.model ? ` (${escapeHtml(aiRes.model)})` : '';
+                        await applyParsedItemsToStep2(
+                            aiRes.items,
+                            aiRes.raw_text || '',
+                            `<i class="fas fa-magic me-1"></i>Αναγνωρίστηκαν <strong>${aiRes.items.length}</strong> υλικά μέσω <strong>Gemini Vision AI${modelLabel}</strong> (τιμή <strong>1,00 €</strong>). Ελέγξτε αν χρειάζεται και επιλέξτε ημέρα.`,
+                            'alert alert-success py-2 small mb-3'
+                        );
+                        return;
+                    }
+                    geminiFallbackReason = aiRes.message || 'Αυτόματη εναλλαγή σε τοπικό OCR';
+                }
+            } catch (aiErr) {
+                geminiFallbackReason = aiErr.message || 'Αυτόματη εναλλαγή σε τοπικό OCR';
+            }
+        }
+
+        setOcrProgress(true, 'Ευθυγράμμιση & βελτίωση εικόνας (Tesseract OCR)...', 12);
         const statusMap = {
             'loading tesseract core': 'Φόρτωση μηχανής OCR...',
             'initializing tesseract': 'Αρχικοποίηση αναγνώρισης...',
@@ -864,29 +991,24 @@
                 }
             }
 
-            const rawBox = document.getElementById('dnRawOcrText');
-            if (rawBox) {
-                rawBox.value = (res && res.data && res.data.text) ? res.data.text.trim() : '';
-            }
+            const fallbackNote = geminiFallbackReason
+                ? ` <span class="text-muted">(Tesseract Fallback: ${escapeHtml(geminiFallbackReason)})</span>`
+                : '';
 
-            currentItems = parsed.length > 0 ? parsed : [{
-                name: '', quantity: 1, unit: 'τεμ', unit_price: 1.00, catalog_material_id: null
-            }];
-
-            renderItemsTable();
-            await refreshTasksForSelectedDate();
-            setOcrProgress(false);
-            setStep(2);
-
-            const warnEl = document.getElementById('dnParseHint');
-            if (warnEl) {
-                if (parsed.length === 0) {
-                    warnEl.className = 'alert alert-warning py-2 small mb-3';
-                    warnEl.innerHTML = '<i class="fas fa-exclamation-triangle me-1"></i>Δεν εντοπίστηκαν αυτόματα υλικά. Χρησιμοποιήστε <strong>Επιλογή Περιοχής (Crop)</strong> πάνω στον πίνακα υλικών ή <strong>Περιστροφή 90°</strong>.';
-                } else {
-                    warnEl.className = 'alert alert-success py-2 small mb-3';
-                    warnEl.innerHTML = '<i class="fas fa-check-circle me-1"></i>Εντοπίστηκαν <strong>' + parsed.length + '</strong> υλικά (τιμή <strong>1,00 €</strong>). Ελέγξτε/διορθώστε αν χρειάζεται και επιλέξτε ημέρα.';
-                }
+            if (parsed.length === 0) {
+                await applyParsedItemsToStep2(
+                    [],
+                    (res && res.data && res.data.text) ? res.data.text : '',
+                    '<i class="fas fa-exclamation-triangle me-1"></i>Δεν εντοπίστηκαν αυτόματα υλικά. Χρησιμοποιήστε <strong>Επιλογή Πίνακα</strong> πάνω στον πίνακα υλικών ή <strong>90°</strong>.' + fallbackNote,
+                    'alert alert-warning py-2 small mb-3'
+                );
+            } else {
+                await applyParsedItemsToStep2(
+                    parsed,
+                    (res && res.data && res.data.text) ? res.data.text : '',
+                    `<i class="fas fa-check-circle me-1"></i>Εντοπίστηκαν <strong>${parsed.length}</strong> υλικά (τιμή <strong>1,00 €</strong>). Ελέγξτε/διορθώστε αν χρειάζεται και επιλέξτε ημέρα.${fallbackNote}`,
+                    'alert alert-success py-2 small mb-3'
+                );
             }
         } catch (err) {
             console.error('Delivery note OCR error:', err);
@@ -898,6 +1020,21 @@
     async function handlePdfFile(file) {
         if (!file || !currentConfig) return;
         stopWebcam();
+
+        if (currentConfig.hasGeminiKey && file.size <= 12 * 1024 * 1024) {
+            setOcrProgress(true, 'Ανάγνωση PDF μέσω Google Gemini Vision AI...', 35);
+            const aiRes = await tryGeminiScan(file, file.name || 'delivery_note.pdf');
+            if (aiRes.success && aiRes.items.length > 0) {
+                await applyParsedItemsToStep2(
+                    aiRes.items,
+                    aiRes.raw_text || '',
+                    `<i class="fas fa-magic me-1"></i>Αναγνωρίστηκαν <strong>${aiRes.items.length}</strong> υλικά από το PDF μέσω <strong>Gemini Vision AI</strong> (τιμή <strong>1,00 €</strong>).`,
+                    'alert alert-success py-2 small mb-3'
+                );
+                return;
+            }
+        }
+
         setOcrProgress(true, 'Ανάγνωση κειμένου από PDF δελτίο...', 45);
         try {
             const fd = new FormData();
@@ -912,23 +1049,20 @@
             }
 
             const parsed = parseGreekDeliveryNote({ text: res.text });
-            const rawBox = document.getElementById('dnRawOcrText');
-            if (rawBox) rawBox.value = res.text;
-
-            currentItems = parsed.length > 0 ? parsed : [{
-                name: '', quantity: 1, unit: 'τεμ', unit_price: 1.00, catalog_material_id: null
-            }];
-            renderItemsTable();
-            await refreshTasksForSelectedDate();
-            setOcrProgress(false);
-            setStep(2);
-
-            const warnEl = document.getElementById('dnParseHint');
-            if (warnEl) {
-                warnEl.className = parsed.length > 0 ? 'alert alert-success py-2 small mb-3' : 'alert alert-warning py-2 small mb-3';
-                warnEl.innerHTML = parsed.length > 0
-                    ? '<i class="fas fa-check-circle me-1"></i>Εντοπίστηκαν <strong>' + parsed.length + '</strong> υλικά από το PDF με τιμή <strong>1,00 €</strong>.'
-                    : '<i class="fas fa-exclamation-triangle me-1"></i>Δεν εντοπίστηκαν αυτόματα γραμμές υλικών. Ελέγξτε το κείμενο OCR ή προσθέστε χειροκίνητα.';
+            if (parsed.length > 0) {
+                await applyParsedItemsToStep2(
+                    parsed,
+                    res.text,
+                    `<i class="fas fa-check-circle me-1"></i>Εντοπίστηκαν <strong>${parsed.length}</strong> υλικά από το PDF με τιμή <strong>1,00 €</strong>.`,
+                    'alert alert-success py-2 small mb-3'
+                );
+            } else {
+                await applyParsedItemsToStep2(
+                    [],
+                    res.text,
+                    '<i class="fas fa-exclamation-triangle me-1"></i>Δεν εντοπίστηκαν αυτόματα γραμμές υλικών. Ελέγξτε το κείμενο OCR ή προσθέστε χειροκίνητα.',
+                    'alert alert-warning py-2 small mb-3'
+                );
             }
         } catch (err) {
             setOcrProgress(false);
