@@ -1220,13 +1220,23 @@
         });
     }
 
+    function normalizeDateToIso(raw) {
+        const s = String(raw || '').trim();
+        if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s;
+        const m = s.match(/^(\d{1,2})[\/\-\.](\d{1,2})[\/\-\.](\d{4})$/);
+        if (m) {
+            return `${m[3]}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}`;
+        }
+        return '';
+    }
+
     async function refreshTasksForSelectedDate() {
         if (!currentConfig) return;
         const dateEl = document.getElementById('dnTaskDate');
         const targetBox = document.getElementById('dnDayTaskPicker');
         if (!dateEl || !targetBox) return;
 
-        const dateVal = dateEl.value;
+        const dateVal = normalizeDateToIso(dateEl.value);
         if (!dateVal) return;
 
         targetBox.innerHTML = '<div class="text-muted small"><i class="fas fa-spinner fa-spin me-1"></i>Έλεγχος εργασιών ημέρας...</div>';
@@ -1310,9 +1320,9 @@
             return;
         }
 
-        const taskDate = document.getElementById('dnTaskDate')?.value;
+        const taskDate = normalizeDateToIso(document.getElementById('dnTaskDate')?.value);
         if (!taskDate) {
-            alert('Παρακαλώ επιλέξτε ημερομηνία (μέρα).');
+            alert('Παρακαλώ επιλέξτε έγκυρη ημερομηνία (μέρα).');
             return;
         }
 
@@ -1486,7 +1496,11 @@
             renderItemsTable();
         });
 
-        document.getElementById('dnTaskDate')?.addEventListener('change', refreshTasksForSelectedDate);
+        const dateInp = document.getElementById('dnTaskDate');
+        dateInp?.addEventListener('change', refreshTasksForSelectedDate);
+        dateInp?.addEventListener('input', () => {
+            if (normalizeDateToIso(dateInp.value)) refreshTasksForSelectedDate();
+        });
         document.getElementById('dnSaveBtn')?.addEventListener('click', saveScannedMaterials);
         document.getElementById('dnAnotherBtn')?.addEventListener('click', resetForAnotherReceipt);
         document.getElementById('dnBackToScanBtn')?.addEventListener('click', resetForAnotherReceipt);

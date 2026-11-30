@@ -1101,15 +1101,34 @@ class ProjectTasksController extends BaseController {
      * Returns array with 'hasOverlap' and 'overlappingTasks' or false if no overlap
      */
     /**
-     * Get project tasks matching a given date (YYYY-MM-DD) for Delivery Note import modal.
-     * GET /projects/{project_id}/tasks/tasks-by-date?date=YYYY-MM-DD
+     * Normalize date string from YYYY-MM-DD or DD/MM/YYYY to YYYY-MM-DD (or null if invalid).
+     */
+    private function normalizeDateToIso(string $raw): ?string {
+        $raw = trim($raw);
+        if (preg_match('/^(\d{4})-(\d{2})-(\d{2})$/', $raw, $m)) {
+            return checkdate((int)$m[2], (int)$m[3], (int)$m[1]) ? $raw : null;
+        }
+        if (preg_match('/^(\d{1,2})[\/\-\.](\d{1,2})[\/\-\.](\d{4})$/', $raw, $m)) {
+            $d = (int)$m[1];
+            $mo = (int)$m[2];
+            $y = (int)$m[3];
+            if (checkdate($mo, $d, $y)) {
+                return sprintf('%04d-%02d-%02d', $y, $mo, $d);
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Get project tasks matching a given date (YYYY-MM-DD or DD/MM/YYYY) for Delivery Note import modal.
+     * GET /projects/{project_id}/tasks/tasks-by-date?date=...
      */
     public function tasksByDate($projectId) {
         $this->checkAuth();
         header('Content-Type: application/json; charset=utf-8');
 
-        $date = trim($_GET['date'] ?? '');
-        if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $date)) {
+        $date = $this->normalizeDateToIso((string)($_GET['date'] ?? ''));
+        if ($date === null) {
             echo json_encode(['success' => false, 'tasks' => [], 'message' => 'Μη έγκυρη ημερομηνία']);
             return;
         }
@@ -1208,8 +1227,8 @@ class ProjectTasksController extends BaseController {
             }
         }
 
-        $taskDate = trim((string)($payload['task_date'] ?? ''));
-        if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $taskDate)) {
+        $taskDate = $this->normalizeDateToIso((string)($payload['task_date'] ?? ''));
+        if ($taskDate === null) {
             echo json_encode(['success' => false, 'message' => 'Παρακαλώ επιλέξτε έγκυρη ημερομηνία.']);
             return;
         }

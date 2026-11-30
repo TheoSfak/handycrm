@@ -221,6 +221,7 @@ function showDatePicker(input) {
         calendar.querySelector('#todayDate').addEventListener('click', () => {
             const today = new Date();
             input.value = `${String(today.getDate()).padStart(2, '0')}/${String(today.getMonth() + 1).padStart(2, '0')}/${today.getFullYear()}`;
+            input.dispatchEvent(new Event('change', { bubbles: true }));
             document.body.removeChild(overlay);
         });
         
@@ -233,6 +234,7 @@ function showDatePicker(input) {
             btn.addEventListener('click', function() {
                 const day = this.getAttribute('data-day');
                 input.value = `${String(day).padStart(2, '0')}/${String(currentMonth + 1).padStart(2, '0')}/${currentYear}`;
+                input.dispatchEvent(new Event('change', { bubbles: true }));
                 document.body.removeChild(overlay);
             });
         });

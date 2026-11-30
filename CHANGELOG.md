@@ -1,5 +1,12 @@
 # HandyCRM - Change Log
 
+## [1.8.64] - 2026-11-30
+### Fixed
+- **Διόρθωση σφάλματος «Παρακαλώ επιλέξτε έγκυρη ημερομηνία» στη σάρωση δελτίου αποστολής**:
+  - Το `assets/js/date-formatter.js` μετατρέπει όλα τα `<input type="date">` σε μορφή `DD/MM/YYYY`, με αποτέλεσμα το modal να στέλνει `DD/MM/YYYY` ενώ ο server περίμενε μόνο `YYYY-MM-DD`.
+  - Πλέον τόσο το frontend ([delivery-note-scanner.js](public/js/delivery-note-scanner.js)) όσο και το backend ([ProjectTasksController.php](controllers/ProjectTasksController.php)) αποδέχονται και μετατρέπουν κανονικά και τις δύο μορφές (`DD/MM/YYYY` και `YYYY-MM-DD`).
+  - Ενημερώθηκε επίσης το [date-formatter.js](assets/js/date-formatter.js) ώστε να εκπέμπει `change` event όταν επιλέγεται ημερομηνία από το ημερολόγιο, ενημερώνοντας άμεσα τις εργασίες της επιλεγμένης μέρας.
+
 ## [1.8.63] - 2026-11-30
 ### Improved
 - **Σημαντική αναβάθμιση αλγορίθμου αναγνώρισης Δελτίων Αποστολής (v2)** ([delivery-note-scanner.js](public/js/delivery-note-scanner.js)):
