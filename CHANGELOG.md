@@ -1,5 +1,11 @@
 # HandyCRM - Change Log
 
+## [1.8.68] - 2026-11-30
+### Fixed
+- **Αυτόματη εναλλαγή μοντέλου & επανάληψη (failover/backoff) σε προσωρινό φόρτο `HTTP 503` / `429`**:
+  - Προστέθηκε το κοινό `executeWithFailover()` στο [GeminiDeliveryNoteService.php](classes/GeminiDeliveryNoteService.php), ώστε όταν ένα μοντέλο (π.χ. `gemini-3.8-flash`) επιστρέφει `503` (υψηλή ζήτηση), `429` ή `404`, το CRM να δοκιμάζει αυτόματα εναλλακτικά ενεργά μοντέλα Flash (`gemini-3.8-flash-lite`, `gemini-flash-latest`, `gemini-flash-lite-latest` και ενεργά από `/v1beta/models`) καθώς και τελική επανάληψη με μικρή αναμονή.
+  - Προστέθηκαν τα `gemini-3.8-flash-lite` και `gemini-flash-lite-latest` στη λίστα επιλογών στις [Ρυθμίσεις](views/settings/index.php).
+
 ## [1.8.67] - 2026-11-30
 ### Fixed
 - **Μετάβαση στο νέο μοντέλο `gemini-3.8-flash` & αυτόματη ανακάλυψη ενεργού Flash μοντέλου σε `HTTP 404`**:

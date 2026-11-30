@@ -458,12 +458,14 @@
                                         <label for="gemini_model" class="form-label">Μοντέλο Gemini</label>
                                         <?php $selectedGeminiModel = $settings['gemini_model'] ?? 'gemini-3.8-flash'; ?>
                                         <select class="form-select" id="gemini_model" name="gemini_model">
-                                            <option value="gemini-3.8-flash" <?= $selectedGeminiModel === 'gemini-3.8-flash' ? 'selected' : '' ?>>gemini-3.8-flash (Προτεινόμενο — Νέο Δωρεάν Tier)</option>
+                                            <option value="gemini-3.8-flash" <?= $selectedGeminiModel === 'gemini-3.8-flash' ? 'selected' : '' ?>>gemini-3.8-flash (Προτεινόμενο — Υψηλότερη ακρίβεια)</option>
+                                            <option value="gemini-3.8-flash-lite" <?= $selectedGeminiModel === 'gemini-3.8-flash-lite' ? 'selected' : '' ?>>gemini-3.8-flash-lite (Πολύ γρήγορο / Λιγότερος φόρτος)</option>
                                             <option value="gemini-flash-latest" <?= $selectedGeminiModel === 'gemini-flash-latest' ? 'selected' : '' ?>>gemini-flash-latest (Αυτόματα το νεότερο Flash)</option>
+                                            <option value="gemini-flash-lite-latest" <?= $selectedGeminiModel === 'gemini-flash-lite-latest' ? 'selected' : '' ?>>gemini-flash-lite-latest (Αυτόματα το νεότερο Flash Lite)</option>
                                             <option value="gemini-2.5-flash" <?= $selectedGeminiModel === 'gemini-2.5-flash' ? 'selected' : '' ?>>gemini-2.5-flash (Παλαιότεροι λογαριασμοί)</option>
                                             <option value="gemini-2.0-flash" <?= $selectedGeminiModel === 'gemini-2.0-flash' ? 'selected' : '' ?>>gemini-2.0-flash (Παλαιότερο)</option>
                                         </select>
-                                        <small class="text-muted">Αν ένα μοντέλο αποσυρθεί, γίνεται αυτόματη μετάβαση στο νεότερο διαθέσιμο Flash.</small>
+                                        <small class="text-muted">Σε προσωρινό φόρτο (503) ή απόσυρση μοντέλου, γίνεται αυτόματη μετάβαση στο επόμενο διαθέσιμο Flash.</small>
                                     </div>
                                 </div>
                             </div>

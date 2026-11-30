@@ -44,11 +44,17 @@ class GeminiDeliveryNoteService
     }
 
     /**
-     * Build ordered list of fallback Flash models to try when a selected model returns HTTP 404/retired.
+     * Build ordered list of fallback Flash models to try when a selected model hits 404/503/429.
      */
     public static function buildCandidateModels(string $preferredModel, string $apiKey = ''): array
     {
-        $candidates = [$preferredModel, 'gemini-3.8-flash', 'gemini-flash-latest'];
+        $candidates = [
+            $preferredModel,
+            'gemini-3.8-flash',
+            'gemini-3.8-flash-lite',
+            'gemini-flash-latest',
+            'gemini-flash-lite-latest',
+        ];
 
         if ($apiKey !== '' && function_exists('curl_init')) {
             $ch = curl_init('https://generativelanguage.googleapis.com/v1beta/models?key=' . rawurlencode($apiKey));
@@ -179,7 +185,66 @@ PROMPT;
     }
 
     /**
-     * Send a lightweight prompt to verify that the API key & model respond cleanly (auto-falling back on 404).
+     * Determine whether an HTTP error code justifies retrying or failing over to an alternate Flash model.
+     */
+    public static function isRetryableHttpCode(int $httpCode): bool
+    {
+        return in_array($httpCode, [0, 404, 429, 500, 502, 503, 504], true);
+    }
+
+    /**
+     * Execute a Gemini request callable with automatic failover across active Flash models on 404/503/429.
+     */
+    private static function executeWithFailover(string $preferredModel, string $apiKey, callable $runner): array
+    {
+        $resp = $runner($preferredModel);
+        if (!empty($resp['ok'])) {
+            return ['resp' => $resp, 'model' => $preferredModel, 'switched' => false];
+        }
+
+        $httpCode = (int)($resp['http_code'] ?? 0);
+        if (!self::isRetryableHttpCode($httpCode)) {
+            return ['resp' => $resp, 'model' => $preferredModel, 'switched' => false];
+        }
+
+        $tried = [$preferredModel];
+        $alternatesTried = 0;
+
+        foreach (self::buildCandidateModels($preferredModel, $apiKey) as $altModel) {
+            if (in_array($altModel, $tried, true)) {
+                continue;
+            }
+            if ($alternatesTried >= 4) {
+                break;
+            }
+            $tried[] = $altModel;
+            $alternatesTried++;
+
+            if (in_array($httpCode, [429, 503], true)) {
+                usleep(450000);
+            }
+
+            $altResp = $runner($altModel);
+            if (!empty($altResp['ok'])) {
+                return ['resp' => $altResp, 'model' => $altModel, 'switched' => true];
+            }
+        }
+
+        // Final backoff retry on the preferred model for brief 503/429 demand spikes
+        if (in_array($httpCode, [429, 503], true)) {
+            usleep(1200000);
+            $retryResp = $runner($preferredModel);
+            if (!empty($retryResp['ok'])) {
+                return ['resp' => $retryResp, 'model' => $preferredModel, 'switched' => false];
+            }
+            $resp = $retryResp;
+        }
+
+        return ['resp' => $resp, 'model' => $preferredModel, 'switched' => false];
+    }
+
+    /**
+     * Send a lightweight prompt to verify that the API key & model respond cleanly (with 404/503/429 failover).
      */
     public static function testConnection(?string $apiKeyOverride = null, ?string $modelOverride = null): array
     {
@@ -196,30 +261,11 @@ PROMPT;
             $requestedModel = self::DEFAULT_MODEL;
         }
 
-        $tried = [$requestedModel];
-        $resp = self::runPingRequest($apiKey, $requestedModel);
-
-        if (!$resp['ok'] && ($resp['http_code'] ?? 0) === 404) {
-            foreach (self::buildCandidateModels($requestedModel, $apiKey) as $altModel) {
-                if (in_array($altModel, $tried, true)) {
-                    continue;
-                }
-                $tried[] = $altModel;
-                $altResp = self::runPingRequest($apiKey, $altModel);
-                if ($altResp['ok']) {
-                    return [
-                        'success' => true,
-                        'message' => sprintf(
-                            'Επιτυχής σύνδεση με το μοντέλο %s (το %s δεν είναι πλέον διαθέσιμο — προτείνεται να επιλέξετε %s και Αποθήκευση).',
-                            $altModel,
-                            $requestedModel,
-                            $altModel
-                        ),
-                        'model' => $altModel,
-                    ];
-                }
-            }
-        }
+        $outcome = self::executeWithFailover($requestedModel, $apiKey, function (string $targetModel) use ($apiKey): array {
+            return self::runPingRequest($apiKey, $targetModel);
+        });
+        $resp = $outcome['resp'];
+        $activeModel = $outcome['model'];
 
         if (!$resp['ok']) {
             return [
@@ -229,10 +275,22 @@ PROMPT;
             ];
         }
 
+        if (!empty($outcome['switched'])) {
+            return [
+                'success' => true,
+                'message' => sprintf(
+                    'Επιτυχής σύνδεση μέσω εναλλακτικού μοντέλου %s (το %s παρουσίασε προσωρινό φόρτο/μη διαθεσιμότητα).',
+                    $activeModel,
+                    $requestedModel
+                ),
+                'model' => $activeModel,
+            ];
+        }
+
         return [
             'success' => true,
-            'message' => 'Επιτυχής σύνδεση! Το API key είναι ενεργό με το μοντέλο ' . $requestedModel . '.',
-            'model' => $requestedModel,
+            'message' => 'Επιτυχής σύνδεση! Το API key είναι ενεργό με το μοντέλο ' . $activeModel . '.',
+            'model' => $activeModel,
         ];
     }
 
@@ -361,23 +419,9 @@ PROMPT;
             return $r;
         };
 
-        $usedModel = $model;
-        $resp = $runScanForModel($usedModel);
-
-        // If configured model returns 404 (deprecated/unavailable for new keys), discover & retry active Flash model
-        if (!$resp['ok'] && ($resp['http_code'] ?? 0) === 404) {
-            foreach (self::buildCandidateModels($model, $apiKey) as $altModel) {
-                if ($altModel === $model) {
-                    continue;
-                }
-                $altResp = $runScanForModel($altModel);
-                if ($altResp['ok']) {
-                    $usedModel = $altModel;
-                    $resp = $altResp;
-                    break;
-                }
-            }
-        }
+        $outcome = self::executeWithFailover($model, $apiKey, $runScanForModel);
+        $resp = $outcome['resp'];
+        $usedModel = $outcome['model'];
 
         if (!$resp['ok']) {
             return [
