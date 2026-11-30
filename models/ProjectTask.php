@@ -237,16 +237,20 @@ class ProjectTask extends BaseModel {
         $materialName = $data['name'] ?? $data['description'] ?? '';
         $unit = MaterialUnits::normalize($data['unit'] ?? $data['unit_type'] ?? '');
         $unitType = $unit;
+        require_once __DIR__ . '/../classes/MaterialAggregator.php';
+        MaterialAggregator::ensureProductCodeColumn();
+        $productCode = trim((string)($data['product_code'] ?? ''));
         
         $sql = "INSERT INTO task_materials 
-                (task_id, catalog_material_id, name, description, unit, unit_price, quantity, unit_type, subtotal) 
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)";
+                (task_id, catalog_material_id, product_code, name, description, unit, unit_price, quantity, unit_type, subtotal) 
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
         
         $subtotal = $data['unit_price'] * $data['quantity'];
         
         $stmt = $this->db->execute($sql, [
             $data['task_id'],
             $data['catalog_material_id'] ?? null,
+            $productCode !== '' ? mb_substr($productCode, 0, 80) : null,
             $materialName,
             $materialName, // Keep description same as name for backward compatibility
             $unit,

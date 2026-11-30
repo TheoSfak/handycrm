@@ -10,6 +10,7 @@
 
 require_once 'classes/BaseModel.php';
 require_once 'classes/MaterialUnits.php';
+require_once 'classes/MaterialAggregator.php';
 
 class TaskMaterial extends BaseModel {
     protected $table = 'task_materials';
@@ -33,18 +34,21 @@ class TaskMaterial extends BaseModel {
      * @return int|false Material ID or false
      */
     public function create($data) {
+        MaterialAggregator::ensureProductCodeColumn();
         $subtotal = $this->calculateSubtotal($data['unit_price'], $data['quantity']);
         
         // Support both 'name' (new) and 'description' (legacy) field names
         $materialName = $data['name'] ?? $data['description'] ?? '';
         $unit = MaterialUnits::normalize($data['unit'] ?? $data['unit_type'] ?? '');
+        $productCode = trim((string)($data['product_code'] ?? ''));
         
         $sql = "INSERT INTO {$this->table} 
-                (task_id, name, description, unit, unit_price, quantity, unit_type, subtotal, catalog_material_id) 
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)";
+                (task_id, product_code, name, description, unit, unit_price, quantity, unit_type, subtotal, catalog_material_id) 
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
         
         $stmt = $this->db->execute($sql, [
             $data['task_id'],
+            $productCode !== '' ? mb_substr($productCode, 0, 80) : null,
             $materialName,
             $materialName, // Keep description for backward compatibility
             $unit,
@@ -66,17 +70,20 @@ class TaskMaterial extends BaseModel {
      * @return bool
      */
     public function update($id, $data) {
+        MaterialAggregator::ensureProductCodeColumn();
         $subtotal = $this->calculateSubtotal($data['unit_price'], $data['quantity']);
         
         // Support both 'name' (new) and 'description' (legacy) field names
         $materialName = $data['name'] ?? $data['description'] ?? '';
         $unit = MaterialUnits::normalize($data['unit'] ?? $data['unit_type'] ?? '');
+        $productCode = trim((string)($data['product_code'] ?? ''));
         
         $sql = "UPDATE {$this->table} 
-                SET name = ?, description = ?, unit = ?, unit_price = ?, quantity = ?, unit_type = ?, subtotal = ?, catalog_material_id = ?
+                SET product_code = ?, name = ?, description = ?, unit = ?, unit_price = ?, quantity = ?, unit_type = ?, subtotal = ?, catalog_material_id = ?
                 WHERE id = ?";
         
         $stmt = $this->db->execute($sql, [
+            $productCode !== '' ? mb_substr($productCode, 0, 80) : null,
             $materialName,
             $materialName, // Keep description for backward compatibility
             $unit,

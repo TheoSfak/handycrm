@@ -1375,6 +1375,18 @@ class ProjectTasksController extends BaseController {
             return;
         }
 
+        require_once __DIR__ . '/../classes/MaterialAggregator.php';
+        MaterialAggregator::ensureProductCodeColumn();
+
+        $existingProjectRows = $this->taskModel->query(
+            "SELECT tm.product_code, tm.catalog_material_id, tm.name, tm.unit
+             FROM task_materials tm
+             INNER JOIN project_tasks pt ON tm.task_id = pt.id
+             WHERE pt.project_id = ? AND pt.deleted_at IS NULL
+             ORDER BY tm.id ASC",
+            [(int)$projectId]
+        ) ?: [];
+
         $materials = [];
         foreach ($rawItems as $item) {
             if (!is_array($item)) continue;
@@ -1393,8 +1405,10 @@ class ProjectTasksController extends BaseController {
             if ($unit === '') $unit = 'τεμ';
 
             $catalogId = !empty($item['catalog_material_id']) ? (int)$item['catalog_material_id'] : null;
+            $productCode = trim((string)($item['product_code'] ?? ''));
 
-            $materials[] = [
+            $candidate = [
+                'product_code'        => mb_substr($productCode, 0, 80),
                 'name'                => mb_substr($name, 0, 255),
                 'catalog_material_id' => $catalogId,
                 'unit'                => $unit,
@@ -1402,6 +1416,8 @@ class ProjectTasksController extends BaseController {
                 'unit_price'          => $price,
                 'quantity'            => $qty,
             ];
+
+            $materials[] = MaterialAggregator::resolveAgainstProjectHistory($existingProjectRows, $candidate);
         }
 
         if (empty($materials)) {

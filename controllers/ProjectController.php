@@ -262,23 +262,30 @@ class ProjectController extends BaseController {
                 $params[] = $materialsDateTo;
             }
             
-            // Get materials summary (grouped by material name)
-            $materialsSummary = $taskModel->query(
+            require_once __DIR__ . '/../classes/MaterialAggregator.php';
+            MaterialAggregator::ensureProductCodeColumn();
+
+            // Fetch raw material lines and aggregate smartly by product_code / catalog ID / normalized name
+            $rawMaterialRows = $taskModel->query(
                 "SELECT 
+                    tm.id,
+                    tm.product_code,
+                    tm.catalog_material_id,
                     tm.name,
                     tm.unit,
-                    SUM(tm.quantity) as total_quantity,
-                    AVG(tm.unit_price) as avg_price,
+                    tm.quantity,
+                    tm.unit_price,
+                    tm.subtotal,
                     mc.name as category
                  FROM task_materials tm
                  INNER JOIN project_tasks pt ON tm.task_id = pt.id
                  LEFT JOIN materials_catalog mcat ON tm.catalog_material_id = mcat.id
                  LEFT JOIN material_categories mc ON mcat.category_id = mc.id
                  WHERE pt.project_id = ? AND pt.deleted_at IS NULL{$dateFilter}
-                 GROUP BY tm.name, tm.unit, mc.name
-                 ORDER BY tm.name",
+                 ORDER BY tm.id ASC",
                 $params
-            );
+            ) ?: [];
+            $materialsSummary = MaterialAggregator::aggregateSummary($rawMaterialRows);
             
             // Get materials detail (by task)
             $materialsDetail = [];
@@ -301,7 +308,7 @@ class ProjectController extends BaseController {
             // For each task, get its materials
             foreach ($tasksWithMaterials as $task) {
                 $materials = $taskModel->query(
-                    "SELECT name, unit, quantity, unit_price, subtotal
+                    "SELECT product_code, name, unit, quantity, unit_price, subtotal
                      FROM task_materials
                      WHERE task_id = ?
                      ORDER BY name",

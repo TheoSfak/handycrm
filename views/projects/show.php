@@ -685,12 +685,21 @@
                                 <?php 
                                 $grandTotalValue = 0;
                                 foreach ($materialsSummary as $material): 
-                                    $totalValue = $material['total_quantity'] * $material['avg_price'];
+                                    $totalValue = isset($material['total_value'])
+                                        ? (float)$material['total_value']
+                                        : ((float)$material['total_quantity'] * (float)$material['avg_price']);
                                     $grandTotalValue += $totalValue;
+                                    $occurrences = (int)($material['occurrences'] ?? 1);
                                 ?>
                                     <tr>
                                         <td>
+                                            <?php if (!empty($material['product_code'])): ?>
+                                                <span class="badge bg-light text-dark border font-monospace me-1"><?= htmlspecialchars($material['product_code']) ?></span>
+                                            <?php endif; ?>
                                             <strong><?= htmlspecialchars($material['name']) ?></strong>
+                                            <?php if ($occurrences > 1): ?>
+                                                <span class="badge bg-info-subtle text-info-emphasis border border-info-subtle ms-1" title="Αυτόματο άθροισμα από <?= $occurrences ?> καταχωρήσεις/δελτία">×<?= $occurrences ?></span>
+                                            <?php endif; ?>
                                             <?php if (!empty($material['category'])): ?>
                                                 <br><small class="text-muted">
                                                     <i class="fas fa-tag fa-xs"></i> <?= htmlspecialchars($material['category']) ?>
@@ -758,7 +767,12 @@
                                         <tbody>
                                             <?php foreach ($task['materials'] as $mat): ?>
                                             <tr>
-                                                <td><?= htmlspecialchars($mat['name']) ?></td>
+                                                <td>
+                                                    <?php if (!empty($mat['product_code'])): ?>
+                                                        <span class="badge bg-light text-dark border font-monospace me-1"><?= htmlspecialchars($mat['product_code']) ?></span>
+                                                    <?php endif; ?>
+                                                    <?= htmlspecialchars($mat['name']) ?>
+                                                </td>
                                                 <td class="text-center"><small><?= htmlspecialchars($mat['unit']) ?></small></td>
                                                 <td class="text-end"><?= number_format($mat['quantity'], 2) ?></td>
                                                 <td class="text-end"><?= number_format($mat['unit_price'], 2) ?> €</td>
@@ -1110,26 +1124,29 @@ function exportMaterialsToCSV() {
         
         // CSV Header
         let csv = '\uFEFF'; // BOM for proper Greek character encoding
-        csv += 'Υλικό,Μονάδα,Ποσότητα,Μέση Τιμή,Συνολική Αξία,Κατηγορία\n';
+        csv += 'Κωδικός,Υλικό,Μονάδα,Ποσότητα,Μέση Τιμή,Συνολική Αξία,Κατηγορία\n';
         
         let grandTotal = 0;
         
         // Add data rows
         materialsData.forEach(material => {
-            const name = material.name || '';
+            const code = (material.product_code || '').replace(/"/g, '""');
+            const name = (material.name || '').replace(/"/g, '""');
             const unit = material.unit || '';
             const quantity = parseFloat(material.total_quantity).toFixed(2);
             const avgPrice = parseFloat(material.avg_price).toFixed(2);
-            const totalValue = (parseFloat(material.total_quantity) * parseFloat(material.avg_price)).toFixed(2);
+            const totalValue = (material.total_value !== undefined
+                ? parseFloat(material.total_value)
+                : parseFloat(material.total_quantity) * parseFloat(material.avg_price)).toFixed(2);
             const category = material.category || '-';
             
             grandTotal += parseFloat(totalValue);
             
-            csv += `"${name}","${unit}",${quantity},${avgPrice},${totalValue},"${category}"\n`;
+            csv += `"${code}","${name}","${unit}",${quantity},${avgPrice},${totalValue},"${category}"\n`;
         });
         
         // Add grand total
-        csv += `\n"ΓΕΝΙΚΟ ΣΥΝΟΛΟ","","","",${grandTotal.toFixed(2)},""\n`;
+        csv += `\n"ΓΕΝΙΚΟ ΣΥΝΟΛΟ","","","","",${grandTotal.toFixed(2)},""\n`;
         
         // Create download link
         const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });

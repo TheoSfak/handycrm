@@ -452,6 +452,7 @@
                     if (currentItem) items.push(currentItem);
                     if (nameLetters >= 2) {
                         currentItem = {
+                            product_code: row.codeInfo.code || '',
                             name: row.cols.name,
                             quantity: row.cols.quantity !== null ? Number(row.cols.quantity.toFixed(2)) : 1,
                             unit: row.cols.unit || 'τεμ',
@@ -911,13 +912,14 @@
 
         currentItems = (Array.isArray(parsed) && parsed.length > 0)
             ? parsed.map(it => ({
+                product_code: String(it.product_code || '').trim(),
                 name: String(it.name || '').trim(),
                 quantity: Number(it.quantity) > 0 ? Number(it.quantity) : 1,
                 unit: normalizeUnit(it.unit || 'τεμ'),
                 unit_price: 1.00,
                 catalog_material_id: it.catalog_material_id || null
             }))
-            : [{ name: '', quantity: 1, unit: 'τεμ', unit_price: 1.00, catalog_material_id: null }];
+            : [{ product_code: '', name: '', quantity: 1, unit: 'τεμ', unit_price: 1.00, catalog_material_id: null }];
 
         renderItemsTable();
         await refreshTasksForSelectedDate();
@@ -1260,26 +1262,31 @@
         currentItems.forEach((item, idx) => {
             const tr = document.createElement('tr');
             tr.innerHTML = `
+                <td style="width:105px;">
+                    <input type="text" class="form-control form-control-sm font-monospace dn-item-code"
+                           data-idx="${idx}" value="${escapeHtml(item.product_code || '')}"
+                           placeholder="Κωδικός">
+                </td>
                 <td class="position-relative">
                     <input type="text" class="form-control form-control-sm dn-item-name"
                            data-idx="${idx}" value="${escapeHtml(item.name)}"
                            placeholder="Όνομα υλικού..." required>
                     <div class="dn-ac-dropdown shadow-sm" style="display:none;position:absolute;left:0;right:0;top:100%;z-index:1060;background:#fff;border:1px solid #cbd5e1;border-radius:0 0 6px 6px;max-height:200px;overflow-y:auto;"></div>
                 </td>
-                <td style="width:95px;">
+                <td style="width:90px;">
                     <input type="number" step="0.01" min="0.01" class="form-control form-control-sm text-end dn-item-qty"
                            data-idx="${idx}" value="${item.quantity}">
                 </td>
-                <td style="width:125px;">
+                <td style="width:115px;">
                     <select class="form-select form-select-sm dn-item-unit" data-idx="${idx}">
                         ${buildUnitOptionsHtml(item.unit || 'τεμ')}
                     </select>
                 </td>
-                <td style="width:90px;">
+                <td style="width:85px;">
                     <input type="number" step="0.01" min="0" class="form-control form-control-sm text-end dn-item-price"
                            data-idx="${idx}" value="${Number(item.unit_price ?? 1).toFixed(2)}">
                 </td>
-                <td style="width:42px;" class="text-center">
+                <td style="width:40px;" class="text-center">
                     <button type="button" class="btn btn-sm btn-outline-danger dn-remove-row" data-idx="${idx}" title="Αφαίρεση">
                         <i class="fas fa-trash"></i>
                     </button>
@@ -1290,6 +1297,15 @@
             const nameInput = tr.querySelector('.dn-item-name');
             const acBox = tr.querySelector('.dn-ac-dropdown');
             wireRowAutocomplete(nameInput, acBox, idx);
+        });
+
+        tbody.querySelectorAll('.dn-item-code').forEach(inp => {
+            inp.addEventListener('input', e => {
+                const i = Number(e.target.dataset.idx);
+                if (currentItems[i]) {
+                    currentItems[i].product_code = e.target.value;
+                }
+            });
         });
 
         tbody.querySelectorAll('.dn-item-name').forEach(inp => {
@@ -1467,6 +1483,7 @@
         if (!currentConfig) return;
         const cleanItems = currentItems
             .map(it => ({
+                product_code: String(it.product_code || '').trim(),
                 name: String(it.name || '').trim(),
                 quantity: parseFloat(it.quantity) || 0,
                 unit: it.unit || 'τεμ',

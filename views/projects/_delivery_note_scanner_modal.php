@@ -163,11 +163,12 @@ if ($dnHasGeminiKey && $dnHasDeepSeekKey) {
             <table class="table table-sm table-hover align-middle mb-0">
               <thead class="table-light sticky-top">
                 <tr>
+                  <th style="width:105px;">Κωδικός</th>
                   <th>Όνομα Υλικού</th>
-                  <th class="text-end" style="width:95px;">Ποσότητα</th>
-                  <th style="width:125px;">Μονάδα</th>
-                  <th class="text-end" style="width:90px;">Τιμή (€)</th>
-                  <th style="width:42px;"></th>
+                  <th class="text-end" style="width:90px;">Ποσότητα</th>
+                  <th style="width:115px;">Μονάδα</th>
+                  <th class="text-end" style="width:85px;">Τιμή (€)</th>
+                  <th style="width:40px;"></th>
                 </tr>
               </thead>
               <tbody id="dnItemsBody"></tbody>

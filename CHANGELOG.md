@@ -1,5 +1,12 @@
 # HandyCRM - Change Log
 
+## [1.8.71] - 2026-11-30
+### Added & Improved
+- **Αποθήκευση Κωδικού Είδους (`product_code`) & Έξυπνη Αυτόματη Άθροιση Υλικών στα Συγκεντρωτικά**:
+  - Δημιουργήθηκε το [MaterialAggregator.php](classes/MaterialAggregator.php) και το migration [020_add_product_code_to_task_materials.sql](migrations/020_add_product_code_to_task_materials.sql) (με αυτόματη προσθήκη της στήλης `product_code` αν λείπει κατά την εκτέλεση).
+  - Το AI/OCR σκανάρισμα ([GeminiDeliveryNoteService.php](classes/GeminiDeliveryNoteService.php), [_delivery_note_scanner_modal.php](views/projects/_delivery_note_scanner_modal.php), [delivery-note-scanner.js](public/js/delivery-note-scanner.js)) διατηρεί πλέον και εμφανίζει σε επεξεργάσιμη στήλη τον **Κωδικό Είδους** κάθε υλικού και τον αποθηκεύει σε `task_materials` ([TaskMaterial.php](models/TaskMaterial.php), [ProjectTask.php](models/ProjectTask.php), [ProjectTasksController.php](controllers/ProjectTasksController.php)).
+  - Κατά την εισαγωγή από δελτίο αποστολής γίνεται αντιστοίχιση με τα υπάρχοντα υλικά του ίδιου έργου (βάσει κωδικού ή κανονικοποιημένου ονόματος), ενώ στα **Συγκεντρωτικά Υλικά** ([ProjectController.php](controllers/ProjectController.php), [show.php](views/projects/show.php)) οι ποσότητες αθροίζονται αυτόματα όταν ταιριάζουν κωδικός+μονάδα, κωδικός καταλόγου+μονάδα ή κανονικοποιημένο όνομα (χωρίς τόνους/διαφορές ελληνικών-λατινικών)+μονάδα, εμφανίζοντας badge κωδικού και πλήθους καταχωρήσεων (`×N`).
+
 ## [1.8.70] - 2026-11-30
 ### Improved
 - **Mobile Redesign σελίδας Έργου (`views/projects/show.php` & `tasks/index.php`) — Μηδενικό οριζόντιο scroll**:

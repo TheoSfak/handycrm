@@ -565,6 +565,7 @@ PROMPT;
             $code = trim((string)($entry['product_code'] ?? ''));
 
             $items[] = [
+                'product_code' => $code,
                 'name' => $name,
                 'quantity' => $qty,
                 'unit' => $unit,
