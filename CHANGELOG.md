@@ -1,5 +1,11 @@
 # HandyCRM - Change Log
 
+## [1.8.60] - 2026-11-30
+### Fixed
+- **Διαγραφή Προσφοράς (`/quotes/delete`)**:
+  - Προστέθηκε ο κανόνας `^quotes/delete$` στο [.htaccess](.htaccess) **πριν** από τον κανόνα slug (`^quotes/([a-z0-9-]+)$`), ώστε το `POST /quotes/delete` να μην ανακατευθύνεται λανθασμένα ως αναζήτηση slug `'delete'` με μήνυμα «Η προσφορά δεν βρέθηκε».
+  - Εξασφαλίστηκε η αρχικοποίηση του CSRF token στις σελίδες λίστας και προβολής προσφορών ([QuoteController.php](controllers/QuoteController.php)).
+
 ## [1.8.59] - 2026-11-30
 ### Fixed
 - **PDF Προσφορών (`/quotes`) σε Shared Hosting (χωρίς Puppeteer)**:

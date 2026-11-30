@@ -18,6 +18,7 @@ class QuoteController extends BaseController {
         }
         
         $user = $this->getCurrentUser();
+        $this->generateCsrfToken();
         
         // Get filters from request
         $filters = [
@@ -59,6 +60,7 @@ class QuoteController extends BaseController {
      */
     public function details() {
         $user = $this->getCurrentUser();
+        $this->generateCsrfToken();
         
         // Support both slug and ID
         $slug = $_GET['slug'] ?? '';
@@ -96,6 +98,7 @@ class QuoteController extends BaseController {
      */
     public function create() {
         $user = $this->getCurrentUser();
+        $this->generateCsrfToken();
         
         // Get pre-selected customer ID from query string (if coming from customer page)
         $preselectedCustomerId = isset($_GET['customer_id']) ? (int)$_GET['customer_id'] : null;
@@ -132,6 +135,7 @@ class QuoteController extends BaseController {
         }
         
         $user = $this->getCurrentUser();
+        $this->generateCsrfToken();
         
         // Validate input
         $errors = [];
@@ -225,6 +229,7 @@ class QuoteController extends BaseController {
      */
     public function edit() {
         $user = $this->getCurrentUser();
+        $this->generateCsrfToken();
         
         $id = $_GET['id'] ?? 0;
         
@@ -268,6 +273,7 @@ class QuoteController extends BaseController {
         }
         
         $user = $this->getCurrentUser();
+        $this->generateCsrfToken();
         
         $id = $_POST['id'] ?? 0;
         
@@ -364,6 +370,7 @@ class QuoteController extends BaseController {
      */
     public function delete() {
         $user = $this->getCurrentUser();
+        $this->generateCsrfToken();
         
         // Enforce POST method for destructive delete action
         if ($_SERVER['REQUEST_METHOD'] !== 'POST') {

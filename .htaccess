@@ -70,6 +70,11 @@ RewriteCond %{REQUEST_FILENAME} !-f
 RewriteCond %{REQUEST_FILENAME} !-d
 RewriteRule ^quotes/create$ index.php?route=/quotes/create [QSA,L]
 
+# Quote delete: /quotes/delete -> keep as-is (must be BEFORE slug rule)
+RewriteCond %{REQUEST_FILENAME} !-f
+RewriteCond %{REQUEST_FILENAME} !-d
+RewriteRule ^quotes/delete$ index.php?route=/quotes/delete [QSA,L]
+
 # Quote details by slug: /quotes/pro-2025-0001 -> /quotes/details?slug=pro-2025-0001
 RewriteCond %{REQUEST_FILENAME} !-f
 RewriteCond %{REQUEST_FILENAME} !-d
