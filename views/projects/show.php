@@ -674,6 +674,7 @@
                         <table class="table table-hover mb-0" id="materialsTable">
                             <thead class="table-light">
                                 <tr>
+                                    <th style="width: 165px;">Κωδικός</th>
                                     <th>Υλικό</th>
                                     <th class="text-center">Μονάδα Μέτρησης</th>
                                     <th class="text-end">Συνολική Ποσότητα</th>
@@ -692,10 +693,14 @@
                                     $occurrences = (int)($material['occurrences'] ?? 1);
                                 ?>
                                     <tr>
-                                        <td>
+                                        <td class="text-nowrap">
                                             <?php if (!empty($material['product_code'])): ?>
-                                                <span class="badge bg-light text-dark border font-monospace me-1"><?= htmlspecialchars($material['product_code']) ?></span>
+                                                <span class="badge bg-light text-dark border font-monospace"><?= htmlspecialchars($material['product_code']) ?></span>
+                                            <?php else: ?>
+                                                <span class="text-muted small">—</span>
                                             <?php endif; ?>
+                                        </td>
+                                        <td>
                                             <strong><?= htmlspecialchars($material['name']) ?></strong>
                                             <?php if ($occurrences > 1): ?>
                                                 <span class="badge bg-info-subtle text-info-emphasis border border-info-subtle ms-1" title="Αυτόματο άθροισμα από <?= $occurrences ?> καταχωρήσεις/δελτία">×<?= $occurrences ?></span>
@@ -723,7 +728,7 @@
                             </tbody>
                             <tfoot class="table-light">
                                 <tr class="table-success">
-                                    <td colspan="4" class="text-end"><strong><i class="fas fa-calculator me-2"></i>ΣΥΝΟΛΟ:</strong></td>
+                                    <td colspan="5" class="text-end"><strong><i class="fas fa-calculator me-2"></i>ΣΥΝΟΛΟ:</strong></td>
                                     <td class="text-end"><strong class="fs-5 text-success"><?= number_format($grandTotalValue, 2) ?> €</strong></td>
                                 </tr>
                             </tfoot>
@@ -757,6 +762,7 @@
                                     <table class="table table-sm mb-0">
                                         <thead class="table-light">
                                             <tr>
+                                                <th style="width: 165px;">Κωδικός</th>
                                                 <th>Υλικό</th>
                                                 <th class="text-center">Μονάδα</th>
                                                 <th class="text-end">Ποσότητα</th>
@@ -767,10 +773,14 @@
                                         <tbody>
                                             <?php foreach ($task['materials'] as $mat): ?>
                                             <tr>
-                                                <td>
+                                                <td class="text-nowrap">
                                                     <?php if (!empty($mat['product_code'])): ?>
-                                                        <span class="badge bg-light text-dark border font-monospace me-1"><?= htmlspecialchars($mat['product_code']) ?></span>
+                                                        <span class="badge bg-light text-dark border font-monospace"><?= htmlspecialchars($mat['product_code']) ?></span>
+                                                    <?php else: ?>
+                                                        <span class="text-muted small">—</span>
                                                     <?php endif; ?>
+                                                </td>
+                                                <td>
                                                     <?= htmlspecialchars($mat['name']) ?>
                                                 </td>
                                                 <td class="text-center"><small><?= htmlspecialchars($mat['unit']) ?></small></td>
