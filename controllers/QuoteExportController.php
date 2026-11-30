@@ -1,10 +1,106 @@
 <?php
 /**
  * Quote Export Controller
- * Handles Executive Corporate PDF export (Puppeteer + TCPDF fallback) and Email delivery for quotes.
+ * Handles Executive Corporate (Mockup 1) PDF export (Puppeteer / Print-to-PDF HTML / Mockup-1 TCPDF) and Email delivery.
  */
 
 require_once __DIR__ . '/../models/Settings.php';
+
+if (!class_exists('TCPDF')) {
+    require_once __DIR__ . '/../lib/tcpdf/tcpdf.php';
+}
+
+if (!class_exists('QuoteOfferPDF')) {
+    class QuoteOfferPDF extends TCPDF {
+        public string $logoPath = '';
+        public string $quoteNumber = '';
+        public string $issueDate = '';
+        public string $coverFooterLeft = '';
+        public string $coverFooterRightTop = '';
+        public string $coverFooterRightSub = '';
+        public string $runningFooterText = '';
+
+        public function Header() {
+            if ($this->page > 1) {
+                if ($this->logoPath !== '' && file_exists($this->logoPath)) {
+                    $this->Image($this->logoPath, 16, 8, 46, 0, '', '', '', false, 300);
+                }
+
+                // Date pill on top right
+                if ($this->issueDate !== '') {
+                    $this->SetFillColor(248, 250, 252);
+                    $this->SetDrawColor(203, 213, 225);
+                    $this->SetLineWidth(0.25);
+                    $this->RoundedRect(108, 9.5, 42, 6.5, 2.5, '1111', 'DF');
+                    $this->SetXY(108, 10.3);
+                    $this->SetFont('dejavusans', 'B', 7.5);
+                    $this->SetTextColor(100, 116, 139);
+                    $this->Cell(16, 5, 'ΗΜ/ΝΙΑ:', 0, 0, 'R');
+                    $this->SetTextColor(15, 23, 42);
+                    $this->Cell(25, 5, $this->issueDate, 0, 0, 'L');
+                }
+
+                // Quote number badge
+                $this->SetFillColor(255, 247, 237);
+                $this->SetDrawColor(254, 215, 170);
+                $this->SetLineWidth(0.25);
+                $this->RoundedRect(152, 9.5, 42, 6.5, 2.5, '1111', 'DF');
+                $this->SetXY(152, 10.3);
+                $this->SetFont('dejavusans', 'B', 7.5);
+                $this->SetTextColor(234, 88, 12);
+                $this->Cell(42, 5, 'ΠΡΟΣΦΟΡΑ #' . $this->quoteNumber, 0, 0, 'C');
+
+                // Two-tone lime -> orange divider line
+                $this->SetDrawColor(132, 204, 22);
+                $this->SetLineWidth(0.65);
+                $this->Line(16, 19, 105, 19);
+                $this->SetDrawColor(234, 88, 12);
+                $this->Line(105, 19, 194, 19);
+            }
+        }
+
+        public function Footer() {
+            if ($this->page === 1) {
+                $this->SetDrawColor(226, 232, 240);
+                $this->SetLineWidth(0.3);
+                $this->Line(16, 274, 194, 274);
+
+                $this->SetXY(16, 276);
+                $this->SetFont('dejavusans', '', 7.5);
+                $this->SetTextColor(100, 116, 139);
+                $this->MultiCell(118, 4, $this->coverFooterLeft, 0, 'L', false, 0);
+
+                $this->SetXY(136, 275.5);
+                $this->SetFont('dejavusans', 'B', 7.5);
+                $this->SetTextColor(10, 25, 47);
+                $this->Cell(58, 4, $this->coverFooterRightTop, 0, 1, 'R');
+                if ($this->coverFooterRightSub !== '') {
+                    $this->SetX(136);
+                    $this->SetFont('dejavusans', '', 7.2);
+                    $this->SetTextColor(100, 116, 139);
+                    $this->Cell(58, 4, $this->coverFooterRightSub, 0, 0, 'R');
+                }
+            } else {
+                // Two-tone orange -> lime divider line
+                $this->SetDrawColor(234, 88, 12);
+                $this->SetLineWidth(0.5);
+                $this->Line(16, 274, 105, 274);
+                $this->SetDrawColor(132, 204, 22);
+                $this->Line(105, 274, 194, 274);
+
+                $this->SetXY(16, 276.5);
+                $this->SetFont('dejavusans', '', 6.8);
+                $this->SetTextColor(100, 116, 139);
+                $this->MultiCell(128, 3.6, $this->runningFooterText, 0, 'L', false, 0);
+
+                $this->SetXY(150, 276.5);
+                $this->SetFont('dejavusans', 'B', 7.5);
+                $this->SetTextColor(15, 23, 42);
+                $this->Cell(44, 4, 'Σελίδα ' . $this->PageNo() . ' από ' . $this->getAliasNbPages(), 0, 0, 'R');
+            }
+        }
+    }
+}
 
 class QuoteExportController extends BaseController {
 
@@ -63,7 +159,7 @@ class QuoteExportController extends BaseController {
     }
 
     /**
-     * Encode a local image file as a base64 data URI for reliable in-memory PDF rendering.
+     * Encode a local image file as a base64 data URI for reliable rendering.
      */
     private function getBase64Image(string $path): string {
         if ($path === '' || !file_exists($path)) {
@@ -104,19 +200,19 @@ class QuoteExportController extends BaseController {
     }
 
     /**
-     * Resolve signature image from template assets.
+     * Resolve signature image path and return [path, base64].
      */
-    private function resolveSignatureBase64(): string {
+    private function resolveSignatureAsset(): array {
         $candidates = [
             __DIR__ . '/../uploads/template_images/image6.jpeg',
             __DIR__ . '/../templates/docx_images/image6.jpeg',
         ];
         foreach ($candidates as $path) {
             if (file_exists($path) && is_file($path)) {
-                return $this->getBase64Image($path);
+                return [$path, $this->getBase64Image($path)];
             }
         }
-        return '';
+        return ['', ''];
     }
 
     /**
@@ -125,7 +221,7 @@ class QuoteExportController extends BaseController {
     private function generateQuotePdfWithPuppeteer(string $html): ?string {
         $projectRoot = dirname(__DIR__);
         $scriptPath  = $projectRoot . DIRECTORY_SEPARATOR . 'scripts' . DIRECTORY_SEPARATOR . 'generate_pdf_puppeteer.js';
-        if (!file_exists($scriptPath)) {
+        if (!file_exists($scriptPath) || !function_exists('proc_open')) {
             return null;
         }
 
@@ -165,7 +261,7 @@ class QuoteExportController extends BaseController {
         fclose($pipes[2]);
 
         $exitCode = proc_close($proc);
-        if ($exitCode === 0 && strlen($pdfBinary) > 1000) {
+        if ($exitCode === 0 && strlen($pdfBinary) > 1000 && substr($pdfBinary, 0, 4) === '%PDF') {
             return $pdfBinary;
         }
 
@@ -176,7 +272,24 @@ class QuoteExportController extends BaseController {
     }
 
     /**
-     * Generate PDF for a quote (Mockup 1 Executive Corporate via Puppeteer, with TCPDF fallback).
+     * Format legal representative name nicely in Title Case.
+     */
+    private function formatLegalRepName(string $raw): string {
+        $raw = trim($raw);
+        if ($raw === '') {
+            return '';
+        }
+        $repWords = preg_split('/\s+/u', $raw);
+        $repFormattedArr = [];
+        foreach ($repWords as $w) {
+            $repFormattedArr[] = mb_convert_case($w, MB_CASE_TITLE, 'UTF-8');
+        }
+        $formatted = implode(' ', $repFormattedArr);
+        return str_replace(['Σφακιανακησ', 'Κωνσταντινοσ'], ['Σφακιανάκης', 'Κωνσταντίνος'], $formatted);
+    }
+
+    /**
+     * Export Quote PDF / Print View (matches Maintenance Offers high-fidelity HTML Print-to-PDF when Puppeteer is unavailable).
      */
     public function generatePDF() {
         $id = (int)($_GET['id'] ?? 0);
@@ -194,20 +307,28 @@ class QuoteExportController extends BaseController {
             $this->redirect('/quotes');
         }
 
-        $co   = $this->getCompanySettings();
-        $html = $this->buildQuoteHtml($quote, $co);
+        $co     = $this->getCompanySettings();
+        $engine = $_GET['engine'] ?? '';
+        $format = $_GET['format'] ?? '';
 
-        if (($_GET['format'] ?? '') === 'html') {
+        if ($engine === 'tcpdf') {
+            $this->generateQuotePDFFallback($quote, $co, 'I');
+            exit;
+        }
+
+        if ($format === 'html') {
             header('Content-Type: text/html; charset=utf-8');
             header('Cache-Control: private, max-age=0, must-revalidate');
-            echo $html;
+            echo $this->buildQuoteHtml($quote, $co, true);
             exit;
         }
 
         $safeNumber = preg_replace('/[^a-zA-Z0-9_-]/', '_', (string)($quote['quote_number'] ?? $id));
         $filename   = 'Προσφορα_' . $safeNumber . '_' . date('Y-m-d') . '.pdf';
 
-        $pdfBinary = $this->generateQuotePdfWithPuppeteer($html);
+        // Try in-memory Puppeteer PDF first
+        $pdfHtml   = $this->buildQuoteHtml($quote, $co, false);
+        $pdfBinary = $this->generateQuotePdfWithPuppeteer($pdfHtml);
         if ($pdfBinary !== null) {
             header('Content-Type: application/pdf');
             header('Content-Disposition: inline; filename="' . $filename . '"');
@@ -217,16 +338,20 @@ class QuoteExportController extends BaseController {
             exit;
         }
 
-        // TCPDF fallback if Chrome/Puppeteer is unavailable on the host
-        $this->generateQuotePDFFallback($quote, $co, 'I');
+        // On shared hosting without Chrome/Puppeteer, serve the exact Mockup 1 Print-to-PDF HTML document
+        // (matching MaintenanceOfferController::exportPDF) so the user gets 100% Mockup 1 fidelity.
+        header('Content-Type: text/html; charset=utf-8');
+        header('Cache-Control: private, max-age=0, must-revalidate');
+        echo $this->buildQuoteHtml($quote, $co, true);
+        exit;
     }
 
     /**
      * Build Mockup 1 Executive Corporate HTML document (2+ A4 pages, matching Maintenance Offers).
      */
-    public function buildQuoteHtml(array $quote, array $co): string {
+    public function buildQuoteHtml(array $quote, array $co, bool $includePrintToolbar = false): string {
         [, $logoBase64] = $this->resolveLogoAsset($co);
-        $signBase64 = $this->resolveSignatureBase64();
+        [, $signBase64] = $this->resolveSignatureAsset();
 
         $currency = htmlspecialchars($co['currency_symbol'] ?: '€');
 
@@ -243,20 +368,8 @@ class QuoteExportController extends BaseController {
         $coTax       = trim($co['company_tax_id'] ?? '');
         $coTaxOffice = trim($co['company_tax_office'] ?? '');
         $coWeb       = trim($co['company_website'] ?? '');
-        $coLegalRep  = trim($co['company_legal_rep'] ?? '');
+        $legalRepFormatted = $this->formatLegalRepName($co['company_legal_rep'] ?? '');
 
-        $legalRepFormatted = '';
-        if ($coLegalRep !== '') {
-            $repWords = preg_split('/\s+/u', $coLegalRep);
-            $repFormattedArr = [];
-            foreach ($repWords as $w) {
-                $repFormattedArr[] = mb_convert_case($w, MB_CASE_TITLE, 'UTF-8');
-            }
-            $legalRepFormatted = implode(' ', $repFormattedArr);
-            $legalRepFormatted = str_replace(['Σφακιανακησ', 'Κωνσταντινοσ'], ['Σφακιανάκης', 'Κωνσταντίνος'], $legalRepFormatted);
-        }
-
-        // Cover footer strings from settings
         $coverLeftExtra = [];
         if ($coAddr !== '') {
             $coverLeftExtra[] = htmlspecialchars($coAddr);
@@ -282,7 +395,6 @@ class QuoteExportController extends BaseController {
             $coverRightTopParts[] = htmlspecialchars($webHost);
         }
 
-        // Running footer string from settings
         $footerParts = [];
         if ($coAddr !== '') {
             $footerParts[] = htmlspecialchars($coAddr);
@@ -304,7 +416,7 @@ class QuoteExportController extends BaseController {
             $runningFooterHtml .= ' &bull; ' . implode(' &bull; ', $footerParts);
         }
 
-        // Quote metadata
+        $quoteId    = (int)($quote['id'] ?? 0);
         $quoteNum   = htmlspecialchars((string)($quote['quote_number'] ?? ''));
         $issueDate  = !empty($quote['created_at']) ? date('d/m/Y', strtotime($quote['created_at'])) : date('d/m/Y');
         $validUntil = !empty($quote['valid_until']) ? date('d/m/Y', strtotime($quote['valid_until'])) : date('d/m/Y', strtotime('+30 days'));
@@ -312,7 +424,6 @@ class QuoteExportController extends BaseController {
         $quoteTitle = htmlspecialchars(trim((string)($quote['title'] ?? '')));
         $quoteDesc  = trim((string)($quote['description'] ?? ''));
 
-        // Customer details
         $customerName = trim(($quote['customer_first_name'] ?? '') . ' ' . ($quote['customer_last_name'] ?? ''));
         if (($quote['customer_type'] ?? '') === 'company' && !empty($quote['customer_company_name'])) {
             $customerName = trim($quote['customer_company_name']);
@@ -331,10 +442,9 @@ class QuoteExportController extends BaseController {
         if ($custPhone === '' && !empty($quote['customer_mobile'])) {
             $custPhone = trim((string)$quote['customer_mobile']);
         }
-        $custEmail   = trim((string)($quote['customer_email'] ?? ''));
-        $custVat     = trim((string)($quote['customer_vat'] ?? ''));
+        $custEmail = trim((string)($quote['customer_email'] ?? ''));
+        $custVat   = trim((string)($quote['customer_vat'] ?? ''));
 
-        // Financial totals
         $items    = $quote['items'] ?? [];
         $subtotal = (float)($quote['subtotal'] ?? 0);
         if ($subtotal <= 0 && !empty($items)) {
@@ -347,7 +457,6 @@ class QuoteExportController extends BaseController {
         $vatAmount = (float)($quote['vat_amount'] ?? max(0, ($subtotal - $discount) * ($vatRate / 100)));
         $totalAmt  = (float)($quote['total_amount'] ?? max(0, ($subtotal - $discount) + $vatAmount));
 
-        // Terms, Payment Terms & Notes (NO warranty text or field)
         $paymentTerms = array_key_exists('payment_terms', $quote) && $quote['payment_terms'] !== null
             ? trim((string)$quote['payment_terms'])
             : Quote::DEFAULT_PAYMENT_TERMS;
@@ -356,7 +465,6 @@ class QuoteExportController extends BaseController {
             : Quote::DEFAULT_TERMS;
         $notesText = trim((string)($quote['notes'] ?? ''));
 
-        // Paginate line items across Page 2..N so A4 pages never overflow
         $totalItems = count($items);
         $itemChunks = [];
         if ($totalItems === 0) {
@@ -445,6 +553,18 @@ class QuoteExportController extends BaseController {
                 . '</div>';
         };
 
+        $screenStyles = $includePrintToolbar ? '
+  @media screen {
+    body { background-color: #e2e8f0; padding: 72px 0 60px 0; }
+    .page {
+      margin: 0 auto 30px auto;
+      box-shadow: 0 14px 40px rgba(10, 25, 47, 0.16), 0 2px 10px rgba(10, 25, 47, 0.08);
+      border-radius: 4px;
+    }
+  }' : '';
+
+        $tcpdfHref = (defined('BASE_URL') ? BASE_URL : '') . '/quotes/export-pdf?id=' . $quoteId . '&engine=tcpdf';
+
         ob_start();
         ?>
 <!DOCTYPE html>
@@ -455,10 +575,13 @@ class QuoteExportController extends BaseController {
 <style>
   @page { size: A4 portrait; margin: 0; }
   @media print {
-    html, body { background: #ffffff !important; margin: 0 !important; padding: 0 !important; }
-    .page { margin: 0 !important; box-shadow: none !important; page-break-after: always !important; break-after: page !important; }
+    @page { size: A4 portrait; margin: 0 !important; }
+    html, body { background: #ffffff !important; margin: 0 !important; padding: 0 !important; width: 210mm !important; }
+    .no-print { display: none !important; }
+    .page { margin: 0 !important; box-shadow: none !important; border-radius: 0 !important; page-break-after: always !important; break-after: page !important; }
     .page:last-child { page-break-after: avoid !important; break-after: avoid !important; }
   }
+  <?= $screenStyles ?>
   * { box-sizing: border-box; -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
   body {
     margin: 0; padding: 0;
@@ -597,6 +720,23 @@ class QuoteExportController extends BaseController {
 </style>
 </head>
 <body>
+<?php if ($includePrintToolbar): ?>
+<div class="no-print" style="position:fixed; top:12px; right:20px; z-index:99999; display:flex; align-items:center; gap:10px; font-family:'Segoe UI',sans-serif; background:rgba(15, 23, 42, 0.92); backdrop-filter:blur(8px); padding:8px 14px; border-radius:12px; box-shadow:0 8px 24px rgba(0,0,0,0.3); border:1px solid rgba(255,255,255,0.15);">
+  <div style="background:#0f172a; color:#f8fafc; padding:8px 12px; border-radius:8px; font-size:12px; border:1px solid #334155;">
+    💡 <strong>Tip εκτύπωσης:</strong> Επιλέξτε <em>Περιθώρια: Κανένα (None)</em>
+  </div>
+  <button onclick="window.print()" style="background:#ea580c; color:#ffffff; border:none; padding:10px 18px; border-radius:8px; font-size:13px; font-weight:700; cursor:pointer; box-shadow:0 6px 16px rgba(234,88,12,0.45); display:flex; align-items:center; gap:6px;">
+    🖨️ Εκτύπωση / Αποθήκευση σε PDF
+  </button>
+  <a href="<?= htmlspecialchars($tcpdfHref) ?>" style="background:#1e293b; color:#e2e8f0; border:1px solid #475569; padding:10px 14px; border-radius:8px; font-size:12.5px; font-weight:600; text-decoration:none;">
+    📄 Λήψη PDF
+  </a>
+  <button onclick="window.close()" style="background:#334155; color:#ffffff; border:none; padding:10px 14px; border-radius:8px; font-size:13px; font-weight:600; cursor:pointer;">
+    ✕ Κλείσιμο
+  </button>
+</div>
+<?php endif; ?>
+
   <!-- ==================== PAGE 1: COVER ==================== -->
   <div class="page page-cover">
     <svg class="cover-bg-svg" viewBox="0 0 210 297" fill="none">
@@ -813,130 +953,386 @@ class QuoteExportController extends BaseController {
     }
 
     /**
-     * TCPDF fallback generator when Chrome/Puppeteer is unavailable.
+     * Full Mockup-1 Executive Corporate TCPDF generator (used for email attachments & direct PDF fallback on shared hosts).
      */
     private function generateQuotePDFFallback(array $quote, array $co, $outputMode = 'I', $outputFile = '') {
-        require_once __DIR__ . '/../lib/tcpdf/tcpdf.php';
+        $coLegalName   = trim($co['company_name'] ?? '');
+        $coDisplayName = trim($co['company_display_name'] ?? '');
+        if ($coLegalName === '') {
+            $coLegalName = $coDisplayName !== '' ? $coDisplayName : 'HandyCRM';
+        }
+        $coBrandTitle  = $coDisplayName !== '' ? $coDisplayName : $coLegalName;
+        $coAddr        = trim($co['company_address'] ?? '');
+        $coPhone       = trim($co['company_phone'] ?? '');
+        $coEmail       = trim($co['company_email'] ?? '');
+        $coTax         = trim($co['company_tax_id'] ?? '');
+        $coTaxOffice   = trim($co['company_tax_office'] ?? '');
+        $coWeb         = trim($co['company_website'] ?? '');
+        $currency      = $co['currency_symbol'] ?: '€';
+        $legalRep      = $this->formatLegalRepName($co['company_legal_rep'] ?? '');
 
-        $companyName    = $co['company_name'] ?: 'HandyCRM';
-        $companyAddress = $co['company_address'];
-        $companyPhone   = $co['company_phone'];
-        $companyEmail   = $co['company_email'];
-        $companyVat     = $co['company_tax_id'];
-        $currency       = $co['currency_symbol'] ?: '€';
+        $quoteNum   = (string)($quote['quote_number'] ?? '');
+        $issueDate  = !empty($quote['created_at']) ? date('d/m/Y', strtotime($quote['created_at'])) : date('d/m/Y');
+        $validUntil = !empty($quote['valid_until']) ? date('d/m/Y', strtotime($quote['valid_until'])) : date('d/m/Y', strtotime('+30 days'));
+        $statusLbl  = $this->getStatusLabel($quote['status'] ?? 'draft');
 
-        $pdf = new TCPDF(PDF_PAGE_ORIENTATION, PDF_UNIT, PDF_PAGE_FORMAT, true, 'UTF-8', false);
-        $pdf->SetCreator(PDF_CREATOR);
-        $pdf->SetAuthor($companyName);
-        $pdf->SetTitle('Προσφορά #' . $quote['quote_number']);
-        $pdf->SetSubject('Προσφορά');
-        $pdf->setPrintHeader(false);
-        $pdf->setPrintFooter(false);
-        $pdf->SetMargins(12, 10, 12);
-        $pdf->SetAutoPageBreak(TRUE, 12);
-        $pdf->SetFont('dejavusans', '', 10);
-        $pdf->AddPage();
+        $webHost = '';
+        if ($coWeb !== '') {
+            $parsedHost = parse_url($coWeb, PHP_URL_HOST);
+            $webHost = $parsedHost ?: preg_replace('#^https?://#i', '', rtrim($coWeb, '/'));
+        }
+
+        $coverLeftParts = [$coLegalName];
+        if ($coAddr !== '') $coverLeftParts[] = $coAddr;
+        if ($coTax !== '')  $coverLeftParts[] = 'ΑΦΜ: ' . $coTax . ($coTaxOffice !== '' ? ' (ΔΟΥ ' . $coTaxOffice . ')' : '');
+        $coverRightParts = [];
+        if ($coPhone !== '') $coverRightParts[] = 'Τηλ: ' . $coPhone;
+        if ($webHost !== '') $coverRightParts[] = $webHost;
+
+        $runFooterParts = [$coBrandTitle];
+        if ($coAddr !== '')  $runFooterParts[] = $coAddr;
+        if ($coTax !== '')   $runFooterParts[] = 'ΑΦΜ: ' . $coTax;
+        if ($coPhone !== '') $runFooterParts[] = 'Τηλ: ' . $coPhone;
+        if ($coEmail !== '') $runFooterParts[] = $coEmail;
+        if ($webHost !== '') $runFooterParts[] = $webHost;
 
         [$logoPath] = $this->resolveLogoAsset($co);
+        [$signPath] = $this->resolveSignatureAsset();
+
+        $pdf = new QuoteOfferPDF('P', 'mm', 'A4', true, 'UTF-8', false);
+        $pdf->logoPath            = $logoPath;
+        $pdf->quoteNumber         = $quoteNum;
+        $pdf->issueDate           = $issueDate;
+        $pdf->coverFooterLeft     = implode(' | ', $coverLeftParts);
+        $pdf->coverFooterRightTop = implode(' | ', $coverRightParts);
+        $pdf->coverFooterRightSub = $coEmail;
+        $pdf->runningFooterText   = implode(' • ', $runFooterParts);
+
+        $pdf->SetCreator('HandyCRM');
+        $pdf->SetAuthor($coLegalName);
+        $pdf->SetTitle('Προσφορά #' . $quoteNum);
+        $pdf->SetSubject('Οικονομική Προσφορά');
+        $pdf->SetMargins(16, 24, 16);
+        $pdf->SetHeaderMargin(8);
+        $pdf->SetFooterMargin(22);
+        $pdf->SetAutoPageBreak(false);
+
+        // ==================== PAGE 1: MOCKUP 1 COVER ====================
+        $pdf->AddPage();
+
+        // Top-right geometric artwork (matching Mockup 1 SVG)
+        $pdf->Polygon([120, 0, 210, 0, 210, 120, 178, 82, 142, 35], 'F', [], [248, 250, 252]);
+        $pdf->Polygon([135, 0, 210, 0, 210, 100, 182, 68, 152, 26], 'F', [], [241, 245, 249]);
+        $pdf->Polygon([144, 0, 210, 0, 210, 76, 176, 38, 154, 12], 'F', [], [10, 25, 47]);
+        $pdf->Polygon([152, 0, 162, 0, 176, 14, 168, 20], 'F', [], [132, 204, 22]);
+        $pdf->Polygon([166, 0, 173, 0, 182, 9, 177, 13], 'F', [], [234, 88, 12]);
+        $pdf->SetDrawColor(132, 204, 22);
+        $pdf->SetLineWidth(0.35);
+        $pdf->Line(130, 0, 210, 80);
+        $pdf->Line(210, 16, 148, 78);
+        $pdf->SetDrawColor(234, 88, 12);
+        $pdf->SetLineWidth(0.28);
+        $pdf->Line(148, 0, 210, 62);
+
+        // Lower-left & bottom geometric artwork (strictly below pillars & above footer)
+        $pdf->Polygon([0, 205, 0, 268, 32, 240, 28, 215], 'F', [], [10, 25, 47]);
+        $pdf->Polygon([18, 236, 38, 218, 48, 230, 28, 248], 'F', [], [132, 204, 22]);
+        $pdf->Polygon([28, 248, 34, 254, 48, 241, 42, 235], 'F', [], [234, 88, 12]);
+        $pdf->Polygon([75, 268, 108, 232, 135, 259, 125, 268], 'F', [], [10, 25, 47]);
+        $pdf->Polygon([101, 232, 113, 220, 144, 251, 132, 263], 'F', [], [132, 204, 22]);
+        $pdf->Polygon([113, 220, 120, 213, 149, 242, 142, 249], 'F', [], [234, 88, 12]);
+
+        // Logo top-left
         if ($logoPath !== '' && file_exists($logoPath)) {
-            $logoWidth  = 70;
-            $pageWidth  = $pdf->getPageWidth();
-            $logoX      = ($pageWidth - $logoWidth) / 2;
-            $logoStartY = 10;
-            $pdf->Image($logoPath, $logoX, $logoStartY, $logoWidth, 0, '', '', '', false, 300, '', false, false, 0);
-            $imgInfo = @getimagesize($logoPath);
-            $imgHeightMM = ($imgInfo && $imgInfo[0] > 0) ? ($imgInfo[1] / $imgInfo[0]) * $logoWidth : 20;
-            $pdf->SetY($logoStartY + $imgHeightMM + 6);
+            $pdf->Image($logoPath, 16, 11, 66, 0, '', '', '', false, 300);
+        } else {
+            $pdf->SetXY(16, 14);
+            $pdf->SetFont('dejavusans', 'B', 18);
+            $pdf->SetTextColor(10, 25, 47);
+            $pdf->Cell(90, 10, $coBrandTitle, 0, 0, 'L');
         }
 
-        $html = '<h1 style="color: #ea580c; text-align: center; margin: 2px 0;">ΠΡΟΣΦΟΡΑ #' . htmlspecialchars($quote['quote_number']) . '</h1>';
-        $html .= '<table cellpadding="2" style="width: 100%; margin-bottom: 2px;"><tr>
-            <td style="width: 33%;"><strong>Ημερομηνία:</strong> ' . date('d/m/Y', strtotime($quote['created_at'])) . '</td>
-            <td style="width: 33%;"><strong>Ισχύει μέχρι:</strong> ' . date('d/m/Y', strtotime($quote['valid_until'])) . '</td>
-            <td style="width: 34%;"><strong>Κατάσταση:</strong> ' . $this->getStatusLabel($quote['status']) . '</td>
-        </tr></table>';
-        $pdf->writeHTML($html, true, false, true, false, '');
-        $pdf->Ln(2);
+        // Floating Quote Badge top-right
+        $pdf->SetFillColor(255, 255, 255);
+        $pdf->SetDrawColor(254, 215, 170);
+        $pdf->SetLineWidth(0.35);
+        $pdf->RoundedRect(148, 12, 46, 17.5, 2.5, '1111', 'DF');
+        $pdf->SetFillColor(234, 88, 12);
+        $pdf->Rect(148, 12, 1.8, 17.5, 'F');
+        $pdf->SetXY(151, 13.5);
+        $pdf->SetFont('dejavusans', 'B', 6.8);
+        $pdf->SetTextColor(234, 88, 12);
+        $pdf->Cell(41, 3.8, 'ΑΡ. ΠΡΟΣΦΟΡΑΣ', 0, 1, 'R');
+        $pdf->SetX(151);
+        $pdf->SetFont('dejavusans', 'B', 10.5);
+        $pdf->SetTextColor(10, 25, 47);
+        $pdf->Cell(41, 5, '#' . $quoteNum, 0, 1, 'R');
+        $pdf->SetX(151);
+        $pdf->SetFont('dejavusans', 'B', 7.5);
+        $pdf->SetTextColor(101, 163, 13);
+        $pdf->Cell(41, 4, 'Ημ/νία: ' . $issueDate, 0, 1, 'R');
 
-        $customerName = ($quote['customer_type'] ?? '') === 'company' && !empty($quote['customer_company_name'])
-            ? $quote['customer_company_name']
-            : trim(($quote['customer_first_name'] ?? '') . ' ' . ($quote['customer_last_name'] ?? ''));
+        // Cover Titles
+        $pdf->SetXY(16, 38);
+        $pdf->SetFont('dejavusans', 'B', 8.5);
+        $pdf->SetTextColor(100, 116, 139);
+        $pdf->Cell(178, 5, 'ΟΙΚΟΝΟΜΙΚΗ & ΤΕΧΝΙΚΗ ΠΡΟΣΦΟΡΑ', 0, 1, 'L');
+        $pdf->SetX(16);
+        $pdf->SetFont('dejavusans', 'B', 19);
+        $pdf->SetTextColor(10, 25, 47);
+        $pdf->Cell(178, 8.5, 'ΠΡΟΣΦΟΡΑ ΕΡΓΑΣΙΩΝ &', 0, 1, 'L');
+        $pdf->SetX(16);
+        $pdf->SetTextColor(234, 88, 12);
+        $pdf->Cell(178, 8.5, 'ΗΛΕΚΤΡΟΛΟΓΙΚΟΥ ΕΞΟΠΛΙΣΜΟΥ', 0, 1, 'L');
 
-        $html = '<table cellpadding="5" style="width: 100%;"><tr>
-            <td style="width: 50%; vertical-align: top;">
-                <h3 style="color: #0a192f;">ΣΤΟΙΧΕΙΑ ΠΕΛΑΤΗ</h3>
-                <p style="margin:0;"><strong>' . htmlspecialchars($customerName) . '</strong></p>';
-        if (!empty($quote['customer_address'])) $html .= '<p style="margin:2px 0;">' . htmlspecialchars($quote['customer_address']) . '</p>';
-        if (!empty($quote['customer_phone']))   $html .= '<p style="margin:2px 0;">Τηλ: ' . htmlspecialchars($quote['customer_phone']) . '</p>';
-        if (!empty($quote['customer_email']))   $html .= '<p style="margin:2px 0;">Email: ' . htmlspecialchars($quote['customer_email']) . '</p>';
-        if (!empty($quote['customer_vat']))     $html .= '<p style="margin:2px 0;">ΑΦΜ: ' . htmlspecialchars($quote['customer_vat']) . '</p>';
-        $html .= '</td><td style="width: 50%; vertical-align: top; text-align: right;">
-                <h3 style="color: #0a192f;">ΣΤΟΙΧΕΙΑ ΕΤΑΙΡΕΙΑΣ</h3>
-                <p style="margin:0;"><strong>' . htmlspecialchars($companyName) . '</strong></p>';
-        if ($companyAddress !== '') $html .= '<p style="margin:2px 0;">' . htmlspecialchars($companyAddress) . '</p>';
-        if ($companyPhone !== '')   $html .= '<p style="margin:2px 0;">Τηλ: ' . htmlspecialchars($companyPhone) . '</p>';
-        if ($companyEmail !== '')   $html .= '<p style="margin:2px 0;">Email: ' . htmlspecialchars($companyEmail) . '</p>';
-        if ($companyVat !== '')     $html .= '<p style="margin:2px 0;">ΑΦΜ: ' . htmlspecialchars($companyVat) . '</p>';
-        $html .= '</td></tr></table>';
-        $pdf->writeHTML($html, true, false, true, false, '');
-
-        if (!empty($quote['title'])) {
-            $pdf->writeHTML('<h3 style="color:#0a192f;">' . htmlspecialchars($quote['title']) . '</h3>', true, false, true, false, '');
+        // Customer Metadata Card
+        $customerName = trim(($quote['customer_first_name'] ?? '') . ' ' . ($quote['customer_last_name'] ?? ''));
+        if (($quote['customer_type'] ?? '') === 'company' && !empty($quote['customer_company_name'])) {
+            $customerName = trim($quote['customer_company_name']);
         }
-        if (!empty($quote['description'])) {
-            $pdf->writeHTML('<p style="font-size:10px;">' . nl2br(htmlspecialchars($quote['description'])) . '</p>', true, false, true, false, '');
+        if ($customerName === '') $customerName = 'Πελάτης';
+
+        $custAddress = implode(', ', array_filter([
+            trim((string)($quote['customer_address'] ?? '')),
+            trim((string)($quote['customer_city'] ?? '')),
+            trim((string)($quote['customer_postal_code'] ?? '')),
+        ]));
+        $custPhone = trim((string)($quote['customer_phone'] ?? ''));
+        if ($custPhone === '' && !empty($quote['customer_mobile'])) $custPhone = trim((string)$quote['customer_mobile']);
+        $custEmail = trim((string)($quote['customer_email'] ?? ''));
+        $custVat   = trim((string)($quote['customer_vat'] ?? ''));
+
+        $pdf->SetFillColor(241, 245, 249);
+        $pdf->SetDrawColor(226, 232, 240);
+        $pdf->SetLineWidth(0.3);
+        $pdf->RoundedRect(16, 65, 178, 36, 4, '1111', 'DF');
+
+        $metaHtml = '<div style="font-family:dejavusans;">'
+            . '<div style="font-size:13.5pt; font-weight:bold; color:#0a192f; margin-bottom:5px;">' . htmlspecialchars(mb_strtoupper($customerName, 'UTF-8')) . '</div>'
+            . '<table width="100%" cellpadding="2" cellspacing="0" style="font-size:8.5pt; color:#1e293b;">'
+            . '<tr>'
+            . '<td width="52%">' . ($custAddress !== '' ? '<b style="color:#65a30d;">Διεύθυνση:</b> <b>' . htmlspecialchars($custAddress) . '</b>' : '') . '</td>'
+            . '<td width="48%">' . ($custVat !== '' ? '<b style="color:#ea580c;">ΑΦΜ Πελάτη:</b> <b>' . htmlspecialchars($custVat) . '</b>' : '') . '</td>'
+            . '</tr>'
+            . '<tr>'
+            . '<td>' . ($custPhone !== '' ? '<b style="color:#65a30d;">Τηλέφωνο:</b> <b>' . htmlspecialchars($custPhone) . '</b>' : '') . '</td>'
+            . '<td>' . ($custEmail !== '' ? '<b style="color:#ea580c;">Email:</b> <b>' . htmlspecialchars($custEmail) . '</b>' : '') . '</td>'
+            . '</tr>'
+            . '<tr>'
+            . '<td><b style="color:#65a30d;">Ισχύει έως:</b> <b>' . $validUntil . '</b></td>'
+            . '<td><b style="color:#ea580c;">Κατάσταση:</b> <b>' . htmlspecialchars($statusLbl) . '</b></td>'
+            . '</tr>'
+            . '</table></div>';
+        $pdf->writeHTMLCell(168, 0, 21, 69, $metaHtml, 0, 1, false, true, 'L');
+
+        // Scope Callout Box (dynamic height via HTML table so text never overflows)
+        $scopeY = 106;
+        $quoteTitle = trim((string)($quote['title'] ?? ''));
+        $quoteDesc  = trim((string)($quote['description'] ?? ''));
+        $scopeHtml = '<table width="100%" cellpadding="8" cellspacing="0" style="font-family:dejavusans; background-color:#f8fafc; border-left:4px solid #ea580c; border-top:1px solid #e2e8f0; border-right:1px solid #e2e8f0; border-bottom:1px solid #e2e8f0;">'
+            . '<tr><td>'
+            . '<div style="font-size:7.5pt; font-weight:bold; color:#ea580c; letter-spacing:0.6px;">ΑΝΤΙΚΕΙΜΕΝΟ ΠΡΟΣΦΟΡΑΣ</div>'
+            . '<div style="font-size:10.5pt; font-weight:bold; color:#0f172a; margin-top:2px;">' . htmlspecialchars($quoteTitle) . '</div>'
+            . ($quoteDesc !== '' ? '<div style="font-size:8pt; color:#475569; line-height:1.4; margin-top:3px;">' . nl2br(htmlspecialchars($quoteDesc)) . '</div>' : '')
+            . '</td></tr></table>';
+        $pdf->writeHTMLCell(178, 0, 16, $scopeY, $scopeHtml, 0, 1, false, true, 'L');
+
+        // Intro letter (positioned dynamically below scope box)
+        $letterY = $pdf->GetY() + 5;
+        $letterHtml = '<div style="font-family:dejavusans; font-size:8.5pt; color:#334155; line-height:1.5;">'
+            . '<b style="color:#0f172a;">Αξιότιμοι κύριοι,</b><br/>'
+            . 'Σας ευχαριστούμε θερμά για το ενδιαφέρον σας και τη δυνατότητα να σας υποβάλουμε την παρούσα τεχνικοοικονομική προσφορά. '
+            . 'Η ομάδα μας μελετά, σχεδιάζει και υλοποιεί κάθε έργο σύμφωνα με τις αυστηρότερες προδιαγραφές ασφαλείας, '
+            . 'διασφαλίζοντας την απρόσκοπτη λειτουργία της εγκατάστασής σας. Αναλυτικά το οικονομικό σκέλος παρατίθεται στην επόμενη σελίδα.'
+            . '</div>';
+        $pdf->writeHTMLCell(178, 0, 16, $letterY, $letterHtml, 0, 1, false, true, 'L');
+
+        // 3 Pillars (no warranty mention)
+        $pillarY = max(171, $pdf->GetY() + 5);
+        if ($pillarY > 175) {
+            $pillarY = 175;
+        }
+        $pillars = [
+            ['title' => 'Πιστοποίηση ISO 9001', 'desc' => 'Εφαρμογή πιστοποιημένων διαδικασιών ποιότητας σε κάθε στάδιο μελέτης και εκτέλεσης.', 'color' => [101, 163, 13]],
+            ['title' => 'Πιστοποιημένα Υλικά', 'desc' => 'Εξοπλισμός κορυφαίων ευρωπαϊκών οίκων με πλήρη τεχνική τεκμηρίωση & CE.', 'color' => [234, 88, 12]],
+            ['title' => 'Διακριβωμένος Έλεγχος', 'desc' => 'Παράδοση με πλήρη τεχνικό έλεγχο και τήρηση προδιαγραφών ασφαλείας.', 'color' => [101, 163, 13]],
+        ];
+        foreach ($pillars as $idx => $pil) {
+            $px = 16 + ($idx * 61);
+            $pdf->SetFillColor(248, 250, 252);
+            $pdf->SetDrawColor(226, 232, 240);
+            $pdf->RoundedRect($px, $pillarY, 56, 28, 3, '1111', 'DF');
+            $pdf->SetFillColor($pil['color'][0], $pil['color'][1], $pil['color'][2]);
+            $pdf->Rect($px, $pillarY, 56, 1.4, 'F');
+            $pHtml = '<div style="font-family:dejavusans;">'
+                . '<div style="font-size:9pt; font-weight:bold; color:#0f172a; margin-bottom:3px;">' . $pil['title'] . '</div>'
+                . '<div style="font-size:7.6pt; color:#64748b; line-height:1.4;">' . $pil['desc'] . '</div>'
+                . '</div>';
+            $pdf->writeHTMLCell(50, 0, $px + 3, $pillarY + 3.5, $pHtml, 0, 1, false, true, 'L');
         }
 
-        $html = '<table border="1" cellpadding="5" style="width: 100%; border-collapse: collapse;">
-            <thead><tr style="background-color: #0a192f; color: white;">
-                <th style="width: 50%; text-align: left;">Περιγραφή</th>
-                <th style="width: 15%; text-align: center;">Ποσότητα</th>
-                <th style="width: 17.5%; text-align: right;">Τιμή μονάδας</th>
-                <th style="width: 17.5%; text-align: right;">Σύνολο</th>
-            </tr></thead><tbody>';
+        // ==================== PAGE 2+: ITEMS, SUMMARY & SIGNATURES ====================
+        $pdf->AddPage();
+        $pdf->SetAutoPageBreak(true, 26);
 
-        $subtotal = 0;
-        foreach (($quote['items'] ?? []) as $item) {
-            $itemTotal = (float)$item['quantity'] * (float)$item['unit_price'];
-            $subtotal += $itemTotal;
-            $html .= '<tr>
-                <td>' . htmlspecialchars($item['description']) . '</td>
-                <td style="text-align: center;">' . number_format((float)$item['quantity'], 2, ',', '.') . '</td>
-                <td style="text-align: right;">' . number_format((float)$item['unit_price'], 2, ',', '.') . ' ' . $currency . '</td>
-                <td style="text-align: right;">' . number_format($itemTotal, 2, ',', '.') . ' ' . $currency . '</td>
-            </tr>';
+        $p2Header = '<div style="font-family:dejavusans; text-align:center;">'
+            . '<div style="font-size:14pt; font-weight:bold; color:#0f172a;">ΑΝΑΛΥΤΙΚΗ ΟΙΚΟΝΟΜΙΚΗ ΠΡΟΣΦΟΡΑ</div>'
+            . '<div style="font-size:9.5pt; font-weight:bold; color:#ea580c; margin-top:2px;">' . htmlspecialchars($customerName) . ' &mdash; Ισχύει έως ' . $validUntil . '</div>'
+            . '</div>';
+        $pdf->writeHTMLCell(178, 0, 16, 23, $p2Header, 0, 1, false, true, 'C');
+        $pdf->Ln(3);
+
+        $items    = $quote['items'] ?? [];
+        $subtotal = (float)($quote['subtotal'] ?? 0);
+        if ($subtotal <= 0 && !empty($items)) {
+            foreach ($items as $it) {
+                $subtotal += (float)$it['quantity'] * (float)$it['unit_price'];
+            }
         }
         $discount = (float)($quote['discount_amount'] ?? 0);
         $vatRate  = (float)($quote['vat_rate'] ?? 24);
-        $vatAmt   = (float)($quote['vat_amount'] ?? ($subtotal - $discount) * ($vatRate / 100));
+        $vatAmt   = (float)($quote['vat_amount'] ?? max(0, ($subtotal - $discount) * ($vatRate / 100)));
+        $totalAmt = (float)($quote['total_amount'] ?? max(0, ($subtotal - $discount) + $vatAmt));
 
-        $html .= '</tbody><tfoot>
-            <tr><td colspan="3" style="text-align:right;"><strong>Υποσύνολο:</strong></td><td style="text-align:right;"><strong>' . number_format($subtotal, 2, ',', '.') . ' ' . $currency . '</strong></td></tr>';
-        if ($discount > 0) {
-            $html .= '<tr><td colspan="3" style="text-align:right;">Έκπτωση:</td><td style="text-align:right;">-' . number_format($discount, 2, ',', '.') . ' ' . $currency . '</td></tr>';
+        $tblHtml = '<table border="1" cellpadding="4.5" cellspacing="0" style="font-family:dejavusans; border-collapse:collapse; font-size:8pt; border:1px solid #cbd5e1;">'
+            . '<thead><tr style="background-color:#0f172a; color:#ffffff; font-weight:bold;">'
+            . '<th width="10mm" align="center">#</th>'
+            . '<th width="92mm" align="left">ΠΕΡΙΓΡΑΦΗ ΕΡΓΑΣΙΩΝ / ΥΛΙΚΩΝ</th>'
+            . '<th width="20mm" align="center">ΠΟΣΟΤ.</th>'
+            . '<th width="28mm" align="right">ΤΙΜΗ ΜΟΝ.</th>'
+            . '<th width="28mm" align="right">ΣΥΝΟΛΟ</th>'
+            . '</tr></thead><tbody>';
+
+        if (empty($items)) {
+            $tblHtml .= '<tr><td width="178mm" colspan="5" align="center" style="color:#64748b;">Δεν έχουν καταχωρηθεί αναλυτικές γραμμές ειδών.</td></tr>';
+        } else {
+            foreach ($items as $idx => $item) {
+                $qty = (float)($item['quantity'] ?? 1);
+                $uPrice = (float)($item['unit_price'] ?? 0);
+                $lTotal = isset($item['total_price']) && (float)$item['total_price'] > 0 ? (float)$item['total_price'] : ($qty * $uPrice);
+                $rowBg = ($idx % 2 === 1) ? 'background-color:#f8fafc;' : 'background-color:#ffffff;';
+                $tblHtml .= '<tr style="' . $rowBg . '">'
+                    . '<td width="10mm" align="center"><b>' . ($idx + 1) . '</b></td>'
+                    . '<td width="92mm">' . nl2br(htmlspecialchars((string)($item['description'] ?? ''))) . '</td>'
+                    . '<td width="20mm" align="center">' . number_format($qty, 2, ',', '.') . '</td>'
+                    . '<td width="28mm" align="right">' . number_format($uPrice, 2, ',', '.') . ' ' . $currency . '</td>'
+                    . '<td width="28mm" align="right"><b>' . number_format($lTotal, 2, ',', '.') . ' ' . $currency . '</b></td>'
+                    . '</tr>';
+            }
         }
-        $html .= '<tr><td colspan="3" style="text-align:right;">Φ.Π.Α. (' . number_format($vatRate, 0) . '%):</td><td style="text-align:right;">' . number_format($vatAmt, 2, ',', '.') . ' ' . $currency . '</td></tr>';
-        $html .= '<tr style="background-color:#ea580c; color:#ffffff;"><td colspan="3" style="text-align:right;font-size:12px;"><strong>ΣΥΝΟΛΟ:</strong></td><td style="text-align:right;font-size:12px;"><strong>' . number_format((float)$quote['total_amount'], 2, ',', '.') . ' ' . $currency . '</strong></td></tr>
-        </tfoot></table>';
-        $pdf->writeHTML($html, true, false, true, false, '');
 
+        $tblHtml .= '<tr style="background-color:#f1f5f9; font-weight:bold;">'
+            . '<td width="150mm" colspan="4" align="right" style="color:#0f172a;">Υποσύνολο (Καθαρή Αξία χωρίς Φ.Π.Α.)</td>'
+            . '<td width="28mm" align="right" style="color:#0f172a;">' . number_format($subtotal, 2, ',', '.') . ' ' . $currency . '</td>'
+            . '</tr>';
+        if ($discount > 0) {
+            $tblHtml .= '<tr style="background-color:#f8fafc;">'
+                . '<td width="150mm" colspan="4" align="right" style="color:#64748b;">Έκπτωση</td>'
+                . '<td width="28mm" align="right" style="color:#64748b;">-' . number_format($discount, 2, ',', '.') . ' ' . $currency . '</td>'
+                . '</tr>';
+        }
+        $tblHtml .= '<tr style="background-color:#f8fafc;">'
+            . '<td width="150mm" colspan="4" align="right" style="color:#64748b;">Φ.Π.Α. (' . number_format($vatRate, 0) . '%)</td>'
+            . '<td width="28mm" align="right" style="color:#64748b;">' . number_format($vatAmt, 2, ',', '.') . ' ' . $currency . '</td>'
+            . '</tr>'
+            . '</tbody></table>';
+
+        $pdf->writeHTMLCell(178, 0, 16, $pdf->GetY(), $tblHtml, 0, 1, false, true, '');
+
+        // Ensure remaining bottom block (Total banner + Terms + Signatures) fits cleanly on page
+        $neededHeight = 90;
+        if ($pdf->GetY() + $neededHeight > 268) {
+            $pdf->AddPage();
+            $pdf->SetY(26);
+        } else {
+            $pdf->Ln(4);
+        }
+
+        $pdf->SetAutoPageBreak(false);
+
+        // Grand Total Orange Banner
+        $bannerY = $pdf->GetY();
+        $pdf->SetFillColor(234, 88, 12);
+        $pdf->SetDrawColor(194, 65, 12);
+        $pdf->RoundedRect(16, $bannerY, 178, 13, 3, '1111', 'DF');
+        $pdf->SetXY(21, $bannerY + 2.8);
+        $pdf->SetFont('dejavusans', 'B', 10.5);
+        $pdf->SetTextColor(255, 255, 255);
+        $pdf->Cell(105, 7, 'ΤΕΛΙΚΟ ΣΥΝΟΛΟ ΜΕ Φ.Π.Α.:', 0, 0, 'L');
+        $pdf->SetFont('dejavusans', 'B', 15);
+        $pdf->Cell(63, 7, number_format($totalAmt, 2, ',', '.') . ' ' . $currency, 0, 1, 'R');
+        $pdf->SetY($bannerY + 17);
+
+        // Terms, Payment Terms & Notes Card (no warranty)
         $paymentTerms = array_key_exists('payment_terms', $quote) && $quote['payment_terms'] !== null
             ? trim((string)$quote['payment_terms'])
             : Quote::DEFAULT_PAYMENT_TERMS;
         $termsText = array_key_exists('terms_conditions', $quote) && $quote['terms_conditions'] !== null
             ? trim((string)$quote['terms_conditions'])
             : Quote::DEFAULT_TERMS;
+        $notesText = trim((string)($quote['notes'] ?? ''));
 
-        if ($paymentTerms !== '' || $termsText !== '' || !empty($quote['notes'])) {
+        if ($paymentTerms !== '' || $termsText !== '' || $notesText !== '') {
+            $termsRows = '';
+            if ($paymentTerms !== '') $termsRows .= '<b>Τρόπος Πληρωμής:</b> ' . htmlspecialchars($paymentTerms) . '<br/>';
+            if ($termsText !== '')    $termsRows .= '<b>Όροι &amp; Προϋποθέσεις:</b> ' . nl2br(htmlspecialchars($termsText)) . '<br/>';
+            if ($notesText !== '')    $termsRows .= '<br/><b>Σημειώσεις:</b> ' . nl2br(htmlspecialchars($notesText));
+
+            $termsHtml = '<table width="100%" cellpadding="7" cellspacing="0" style="font-family:dejavusans; background-color:#f8fafc; border-left:4px solid #65a30d; border-top:1px solid #e2e8f0; border-right:1px solid #e2e8f0; border-bottom:1px solid #e2e8f0;">'
+                . '<tr><td style="font-size:8.2pt; line-height:1.5; color:#334155;">'
+                . '<span style="font-size:8.5pt; font-weight:bold; color:#65a30d;">ΟΡΟΙ, ΤΡΟΠΟΣ ΠΛΗΡΩΜΗΣ &amp; ΣΗΜΕΙΩΣΕΙΣ</span><br/>'
+                . $termsRows
+                . '</td></tr></table>';
+            $pdf->writeHTMLCell(178, 0, 16, $pdf->GetY(), $termsHtml, 0, 1, false, true, '');
             $pdf->Ln(6);
-            $termsHtml = '<h4 style="color:#0a192f;">Όροι &amp; Πληρωμή:</h4>';
-            if ($paymentTerms !== '') $termsHtml .= '<p style="font-size:9px;"><strong>Τρόπος Πληρωμής:</strong> ' . htmlspecialchars($paymentTerms) . '</p>';
-            if ($termsText !== '')    $termsHtml .= '<p style="font-size:9px;"><strong>Όροι:</strong> ' . nl2br(htmlspecialchars($termsText)) . '</p>';
-            if (!empty($quote['notes'])) $termsHtml .= '<p style="font-size:9px;"><strong>Σημειώσεις:</strong> ' . nl2br(htmlspecialchars($quote['notes'])) . '</p>';
-            $pdf->writeHTML($termsHtml, true, false, true, false, '');
         }
 
-        $filename = 'Προσφορα_' . $quote['quote_number'] . '_' . date('Y-m-d') . '.pdf';
+        // Signatures block
+        $signY = max($pdf->GetY(), 218);
+        if ($signY > 228) {
+            $pdf->AddPage();
+            $signY = 30;
+        }
+        $signerName = $legalRep !== '' ? $legalRep : $coBrandTitle;
+        $signerRole = (mb_stripos($signerName, 'Σφακιανάκης') !== false) ? 'Ηλεκτρολόγος Μηχανικός ΤΕ' : $coBrandTitle;
+
+        $sigLeftHtml = '<div style="font-family:dejavusans; font-size:8.5pt; line-height:1.45;">'
+            . '<span style="color:#64748b; font-size:8pt;">Εκ μέρους της εταιρείας,</span><br/>'
+            . '<b style="color:#0f172a; font-size:9.5pt;">Με εκτίμηση,</b><br/>'
+            . ($signPath !== '' && file_exists($signPath) ? '<img src="' . $signPath . '" width="92" /><br/>' : '<br/><br/>')
+            . '<b style="color:#0f172a; font-size:9.5pt;">' . htmlspecialchars($signerName) . '</b>'
+            . ($signerRole !== $signerName ? '<br/><span style="color:#64748b; font-size:8pt;">' . htmlspecialchars($signerRole) . '</span>' : '')
+            . '</div>';
+        $pdf->writeHTMLCell(92, 0, 16, $signY, $sigLeftHtml, 0, 0, false, true, 'L');
+
+        // Dashed Orange Acceptance Box
+        $pdf->SetFillColor(255, 252, 247);
+        $pdf->SetDrawColor(234, 88, 12);
+        $pdf->SetLineStyle(['width' => 0.45, 'dash' => '2,2', 'color' => [234, 88, 12]]);
+        $pdf->RoundedRect(114, $signY, 80, 38, 3, '1111', 'DF');
+        $pdf->SetLineStyle(['width' => 0.2, 'dash' => 0]);
+
+        $pdf->SetXY(117, $signY + 5);
+        $pdf->SetFont('dejavusans', 'B', 9);
+        $pdf->SetTextColor(234, 88, 12);
+        $pdf->Cell(74, 5, 'ΑΠΟΔΟΧΗ ΠΡΟΣΦΟΡΑΣ', 0, 1, 'C');
+
+        $pdf->SetX(117);
+        $pdf->SetFont('dejavusans', '', 7.8);
+        $pdf->SetTextColor(100, 116, 139);
+        $pdf->Cell(74, 4.5, 'Υπογραφή & Σφραγίδα Πελάτη', 0, 1, 'C');
+
+        $pdf->SetDrawColor(254, 215, 170);
+        $pdf->SetLineStyle(['width' => 0.25, 'dash' => '1.5,1.5', 'color' => [254, 215, 170]]);
+        $pdf->Line(120, $signY + 28, 188, $signY + 28);
+        $pdf->SetLineStyle(['width' => 0.2, 'dash' => 0]);
+
+        $pdf->SetXY(117, $signY + 30);
+        $pdf->SetFont('dejavusans', '', 7.5);
+        $pdf->SetTextColor(148, 163, 184);
+        $pdf->Cell(74, 4.5, 'Ημερομηνία: _____ / _____ / 202___', 0, 1, 'C');
+
+        $filename = 'Προσφορα_' . $quoteNum . '_' . date('Y-m-d') . '.pdf';
         if ($outputMode === 'F' && $outputFile) {
             $pdf->Output($outputFile, 'F');
         } else {
@@ -988,11 +1384,11 @@ class QuoteExportController extends BaseController {
         $companyPhone = $co['company_phone'];
         $companyEmail = $co['company_email'];
 
-        // Generate PDF to temp file (Puppeteer first, TCPDF fallback)
+        // Generate PDF to temp file (Puppeteer first, Mockup-1 TCPDF fallback)
         $safeNumber = preg_replace('/[^a-zA-Z0-9_-]/', '_', $quote['quote_number']);
         $tmpFile    = sys_get_temp_dir() . '/quote_' . $safeNumber . '_' . uniqid() . '.pdf';
 
-        $html      = $this->buildQuoteHtml($quote, $co);
+        $html      = $this->buildQuoteHtml($quote, $co, false);
         $pdfBinary = $this->generateQuotePdfWithPuppeteer($html);
         if ($pdfBinary !== null) {
             file_put_contents($tmpFile, $pdfBinary);

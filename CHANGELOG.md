@@ -1,5 +1,11 @@
 # HandyCRM - Change Log
 
+## [1.8.59] - 2026-11-30
+### Fixed
+- **PDF Προσφορών (`/quotes`) σε Shared Hosting (χωρίς Puppeteer)**:
+  - Όταν το Puppeteer/Chrome δεν είναι διαθέσιμο στον server (π.χ. `ecowatt.gr`), το `/quotes/export-pdf` προβάλλει πλέον αυτούσια την **Executive Corporate (Mockup 1)** εκτυπώσιμη HTML διάταξη με toolbar εκτύπωσης/αποθήκευσης σε PDF (όπως στις Προσφορές Συντήρησης), αντί για το απλό TCPDF.
+  - Αναβαθμίστηκε πλήρως και η **TCPDF fallback** (`QuoteOfferPDF` / `generateQuotePDFFallback`) ώστε να αποδίδει το **Mockup 1** (γεωμετρικό εξώφυλλο navy/lime/orange, 3 κάρτες, running header/footer, σκούρος πίνακας, πορτοκαλί σύνολο, κάρτα όρων/πληρωμής, υπογραφή & πλαίσιο αποδοχής) και στις επισυνάψεις email.
+
 ## [1.8.58] - 2026-11-30
 ### Added
 - **Νέα Executive Corporate Σχεδίαση PDF Προσφορών (`/quotes`)**:
