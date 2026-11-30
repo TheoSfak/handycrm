@@ -49,7 +49,7 @@ class SettingsController extends BaseController {
             'maintenance_price_2_transformers' => '600.00',
             'maintenance_price_3_transformers' => '900.00',
             'gemini_api_key' => '',
-            'gemini_model' => 'gemini-2.5-flash'
+            'gemini_model' => 'gemini-3.8-flash'
         ];
         
         foreach ($defaults as $key => $value) {

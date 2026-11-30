@@ -9,9 +9,12 @@ require_once __DIR__ . '/../models/Settings.php';
  */
 class GeminiDeliveryNoteService
 {
-    public const DEFAULT_MODEL = 'gemini-2.5-flash';
+    public const DEFAULT_MODEL = 'gemini-3.8-flash';
 
     public const ALLOWED_MODELS = [
+        'gemini-3.8-flash',
+        'gemini-flash-latest',
+        'gemini-3.8-flash-lite',
         'gemini-2.5-flash',
         'gemini-2.5-flash-lite',
         'gemini-2.0-flash',
@@ -26,12 +29,60 @@ class GeminiDeliveryNoteService
     }
 
     /**
-     * Return the configured Gemini model constrained to the supported Flash allowlist.
+     * Return the configured Gemini model constrained to valid model identifiers.
      */
     public static function getConfiguredModel(): string
     {
         $model = trim((string)Settings::get('gemini_model', self::DEFAULT_MODEL));
-        return in_array($model, self::ALLOWED_MODELS, true) ? $model : self::DEFAULT_MODEL;
+        if ($model === '') {
+            return self::DEFAULT_MODEL;
+        }
+        if (in_array($model, self::ALLOWED_MODELS, true) || preg_match('/^gemini-[a-z0-9.-]+$/i', $model)) {
+            return $model;
+        }
+        return self::DEFAULT_MODEL;
+    }
+
+    /**
+     * Build ordered list of fallback Flash models to try when a selected model returns HTTP 404/retired.
+     */
+    public static function buildCandidateModels(string $preferredModel, string $apiKey = ''): array
+    {
+        $candidates = [$preferredModel, 'gemini-3.8-flash', 'gemini-flash-latest'];
+
+        if ($apiKey !== '' && function_exists('curl_init')) {
+            $ch = curl_init('https://generativelanguage.googleapis.com/v1beta/models?key=' . rawurlencode($apiKey));
+            curl_setopt_array($ch, [
+                CURLOPT_RETURNTRANSFER => true,
+                CURLOPT_CONNECTTIMEOUT => 6,
+                CURLOPT_TIMEOUT => 10,
+            ]);
+            $body = curl_exec($ch);
+            $code = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
+            curl_close($ch);
+
+            if ($code >= 200 && $code < 300 && is_string($body) && $body !== '') {
+                $json = json_decode($body, true);
+                $discovered = [];
+                foreach (($json['models'] ?? []) as $m) {
+                    $fullName = (string)($m['name'] ?? '');
+                    $short = preg_replace('#^models/#', '', $fullName);
+                    $methods = $m['supportedGenerationMethods'] ?? [];
+                    if (
+                        in_array('generateContent', $methods, true)
+                        && stripos($short, 'gemini') !== false
+                        && stripos($short, 'flash') !== false
+                        && !preg_match('/(tts|audio|image|live|embedding|robotics|computer)/i', $short)
+                    ) {
+                        $discovered[] = $short;
+                    }
+                }
+                rsort($discovered, SORT_NATURAL | SORT_FLAG_CASE);
+                $candidates = array_merge($candidates, $discovered);
+            }
+        }
+
+        return array_values(array_unique(array_filter($candidates)));
     }
 
     /**
@@ -128,7 +179,7 @@ PROMPT;
     }
 
     /**
-     * Send a lightweight prompt to verify that the API key & model respond cleanly.
+     * Send a lightweight prompt to verify that the API key & model respond cleanly (auto-falling back on 404).
      */
     public static function testConnection(?string $apiKeyOverride = null, ?string $modelOverride = null): array
     {
@@ -140,11 +191,56 @@ PROMPT;
             ];
         }
 
-        $model = trim((string)($modelOverride ?? self::getConfiguredModel()));
-        if (!in_array($model, self::ALLOWED_MODELS, true)) {
-            $model = self::DEFAULT_MODEL;
+        $requestedModel = trim((string)($modelOverride ?? self::getConfiguredModel()));
+        if ($requestedModel === '') {
+            $requestedModel = self::DEFAULT_MODEL;
         }
 
+        $tried = [$requestedModel];
+        $resp = self::runPingRequest($apiKey, $requestedModel);
+
+        if (!$resp['ok'] && ($resp['http_code'] ?? 0) === 404) {
+            foreach (self::buildCandidateModels($requestedModel, $apiKey) as $altModel) {
+                if (in_array($altModel, $tried, true)) {
+                    continue;
+                }
+                $tried[] = $altModel;
+                $altResp = self::runPingRequest($apiKey, $altModel);
+                if ($altResp['ok']) {
+                    return [
+                        'success' => true,
+                        'message' => sprintf(
+                            'Επιτυχής σύνδεση με το μοντέλο %s (το %s δεν είναι πλέον διαθέσιμο — προτείνεται να επιλέξετε %s και Αποθήκευση).',
+                            $altModel,
+                            $requestedModel,
+                            $altModel
+                        ),
+                        'model' => $altModel,
+                    ];
+                }
+            }
+        }
+
+        if (!$resp['ok']) {
+            return [
+                'success' => false,
+                'message' => $resp['error'],
+                'model' => $requestedModel,
+            ];
+        }
+
+        return [
+            'success' => true,
+            'message' => 'Επιτυχής σύνδεση! Το API key είναι ενεργό με το μοντέλο ' . $requestedModel . '.',
+            'model' => $requestedModel,
+        ];
+    }
+
+    /**
+     * Execute a tiny text ping against a single Gemini model.
+     */
+    private static function runPingRequest(string $apiKey, string $model): array
+    {
         $payload = [
             'contents' => [
                 [
@@ -162,21 +258,7 @@ PROMPT;
         if (strpos($model, 'gemini-2.5') === 0) {
             $payload['generationConfig']['thinkingConfig'] = ['thinkingBudget' => 0];
         }
-
-        $resp = self::executeGenerateContentRequest($apiKey, $model, $payload, 15);
-        if (!$resp['ok']) {
-            return [
-                'success' => false,
-                'message' => $resp['error'],
-                'model' => $model,
-            ];
-        }
-
-        return [
-            'success' => true,
-            'message' => 'Επιτυχής σύνδεση! Το API key είναι ενεργό με το μοντέλο ' . $model . '.',
-            'model' => $model,
-        ];
+        return self::executeGenerateContentRequest($apiKey, $model, $payload, 15);
     }
 
     /**
@@ -214,7 +296,7 @@ PROMPT;
         }
 
         $model = trim((string)($modelOverride ?? self::getConfiguredModel()));
-        if (!in_array($model, self::ALLOWED_MODELS, true)) {
+        if ($model === '') {
             $model = self::DEFAULT_MODEL;
         }
 
@@ -242,12 +324,6 @@ PROMPT;
             ],
         ];
 
-        $enhancedConfig = $baseGenerationConfig;
-        if (strpos($model, 'gemini-2.5') === 0) {
-            $enhancedConfig['mediaResolution'] = 'MEDIA_RESOLUTION_HIGH';
-            $enhancedConfig['thinkingConfig'] = ['thinkingBudget' => 512];
-        }
-
         $contents = [
             [
                 'parts' => [
@@ -262,17 +338,45 @@ PROMPT;
             ],
         ];
 
-        $resp = self::executeGenerateContentRequest($apiKey, $model, [
-            'contents' => $contents,
-            'generationConfig' => $enhancedConfig,
-        ], 60);
+        $runScanForModel = function (string $targetModel) use ($apiKey, $contents, $baseGenerationConfig): array {
+            $enhancedConfig = $baseGenerationConfig;
+            if (preg_match('/^gemini-(?:2\.5|3\.|flash-latest)/i', $targetModel)) {
+                $enhancedConfig['mediaResolution'] = 'MEDIA_RESOLUTION_HIGH';
+            }
+            if (strpos($targetModel, 'gemini-2.5') === 0) {
+                $enhancedConfig['thinkingConfig'] = ['thinkingBudget' => 512];
+            }
 
-        // If Gemini rejects an optional generationConfig field with HTTP 400, retry once with baseline config
-        if (!$resp['ok'] && ($resp['http_code'] ?? 0) === 400 && $enhancedConfig !== $baseGenerationConfig) {
-            $resp = self::executeGenerateContentRequest($apiKey, $model, [
+            $r = self::executeGenerateContentRequest($apiKey, $targetModel, [
                 'contents' => $contents,
-                'generationConfig' => $baseGenerationConfig,
+                'generationConfig' => $enhancedConfig,
             ], 60);
+
+            if (!$r['ok'] && ($r['http_code'] ?? 0) === 400 && $enhancedConfig !== $baseGenerationConfig) {
+                $r = self::executeGenerateContentRequest($apiKey, $targetModel, [
+                    'contents' => $contents,
+                    'generationConfig' => $baseGenerationConfig,
+                ], 60);
+            }
+            return $r;
+        };
+
+        $usedModel = $model;
+        $resp = $runScanForModel($usedModel);
+
+        // If configured model returns 404 (deprecated/unavailable for new keys), discover & retry active Flash model
+        if (!$resp['ok'] && ($resp['http_code'] ?? 0) === 404) {
+            foreach (self::buildCandidateModels($model, $apiKey) as $altModel) {
+                if ($altModel === $model) {
+                    continue;
+                }
+                $altResp = $runScanForModel($altModel);
+                if ($altResp['ok']) {
+                    $usedModel = $altModel;
+                    $resp = $altResp;
+                    break;
+                }
+            }
         }
 
         if (!$resp['ok']) {
@@ -283,7 +387,7 @@ PROMPT;
             ];
         }
 
-        return self::parseGeminiResponse((string)$resp['body'], $model);
+        return self::parseGeminiResponse((string)$resp['body'], $usedModel);
     }
 
     /**

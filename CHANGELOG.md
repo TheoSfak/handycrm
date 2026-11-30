@@ -1,5 +1,11 @@
 # HandyCRM - Change Log
 
+## [1.8.67] - 2026-11-30
+### Fixed
+- **Μετάβαση στο νέο μοντέλο `gemini-3.8-flash` & αυτόματη ανακάλυψη ενεργού Flash μοντέλου σε `HTTP 404`**:
+  - Η Google διέκοψε τη χρήση του `gemini-2.5-flash` για νέα API keys (`404` με σύσταση χρήσης `gemini-3.8-flash`). Πλέον το `gemini-3.8-flash` είναι η προεπιλογή στο [GeminiDeliveryNoteService.php](classes/GeminiDeliveryNoteService.php), στον [SettingsController.php](controllers/SettingsController.php) και στις [Ρυθμίσεις](views/settings/index.php) (μαζί με το `gemini-flash-latest`).
+  - Προστέθηκε αυτόματη ανίχνευση & μετάβαση σε ενεργό Flash μοντέλο (`gemini-3.8-flash`, `gemini-flash-latest`, ή μέσω `/v1beta/models`) εάν οποιοδήποτε αποθηκευμένο μοντέλο επιστρέψει `HTTP 404` — τόσο στη «Δοκιμή» όσο και κατά τη σάρωση δελτίων αποστολής.
+
 ## [1.8.66] - 2026-11-30
 ### Fixed & Improved
 - **Βελτίωση ακρίβειας Gemini Vision AI & Διάγνωση Σφαλμάτων / Ποσοτήτων**:

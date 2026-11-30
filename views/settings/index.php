@@ -456,13 +456,14 @@
                                     </div>
                                     <div class="col-md-5 mb-3">
                                         <label for="gemini_model" class="form-label">Μοντέλο Gemini</label>
-                                        <?php $selectedGeminiModel = $settings['gemini_model'] ?? 'gemini-2.5-flash'; ?>
+                                        <?php $selectedGeminiModel = $settings['gemini_model'] ?? 'gemini-3.8-flash'; ?>
                                         <select class="form-select" id="gemini_model" name="gemini_model">
-                                            <option value="gemini-2.5-flash" <?= $selectedGeminiModel === 'gemini-2.5-flash' ? 'selected' : '' ?>>gemini-2.5-flash (Προτεινόμενο — Υψηλότερη ακρίβεια)</option>
-                                            <option value="gemini-2.5-flash-lite" <?= $selectedGeminiModel === 'gemini-2.5-flash-lite' ? 'selected' : '' ?>>gemini-2.5-flash-lite (Πολύ γρήγορο — Δωρεάν Tier)</option>
-                                            <option value="gemini-2.0-flash" <?= $selectedGeminiModel === 'gemini-2.0-flash' ? 'selected' : '' ?>>gemini-2.0-flash (Σταθερό — Δωρεάν Tier)</option>
+                                            <option value="gemini-3.8-flash" <?= $selectedGeminiModel === 'gemini-3.8-flash' ? 'selected' : '' ?>>gemini-3.8-flash (Προτεινόμενο — Νέο Δωρεάν Tier)</option>
+                                            <option value="gemini-flash-latest" <?= $selectedGeminiModel === 'gemini-flash-latest' ? 'selected' : '' ?>>gemini-flash-latest (Αυτόματα το νεότερο Flash)</option>
+                                            <option value="gemini-2.5-flash" <?= $selectedGeminiModel === 'gemini-2.5-flash' ? 'selected' : '' ?>>gemini-2.5-flash (Παλαιότεροι λογαριασμοί)</option>
+                                            <option value="gemini-2.0-flash" <?= $selectedGeminiModel === 'gemini-2.0-flash' ? 'selected' : '' ?>>gemini-2.0-flash (Παλαιότερο)</option>
                                         </select>
-                                        <small class="text-muted">Όλα τα μοντέλα Flash υποστηρίζουν Δωρεάν Tier.</small>
+                                        <small class="text-muted">Αν ένα μοντέλο αποσυρθεί, γίνεται αυτόματη μετάβαση στο νεότερο διαθέσιμο Flash.</small>
                                     </div>
                                 </div>
                             </div>
