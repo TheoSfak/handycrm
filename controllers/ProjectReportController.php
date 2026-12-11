@@ -1,6 +1,7 @@
 <?php
 require_once __DIR__ . '/../config/config.php';
 require_once __DIR__ . '/../lib/tcpdf/tcpdf.php';
+require_once __DIR__ . '/../helpers/greek_weekday.php';
 
 // Custom PDF class with footer
 class CustomPDF extends TCPDF {
@@ -792,16 +793,11 @@ class ProjectReportController extends BaseController {
             $html .= '</thead>';
             $html .= '<tbody>';
             foreach ($tasks as $task) {
-                $displayDate = $task['display_date'] ?? ($task['task_date'] ?? $task['date_from']);
                 $techCount = (int)($task['tech_count'] ?? 0);
                 $taskDays = (float)($task['task_total_hours'] ?? 0) / 8;
 
                 $html .= '<tr nobr="true">';
-                if (($task['task_type'] ?? 'single_day') === 'date_range' && !empty($task['date_from']) && !empty($task['date_to'])) {
-                    $dateCell = date('d/m/Y', strtotime($task['date_from'])) . '<br><span style="font-size:9px; color:#7f8c8d;">έως ' . date('d/m/Y', strtotime($task['date_to'])) . '</span>';
-                } else {
-                    $dateCell = date('d/m/Y', strtotime($displayDate));
-                }
+                $dateCell = $this->formatTaskDateCell($task);
                 if ($namesColumn) {
                     $names = array_filter(explode('||', (string)($task['tech_names'] ?? '')), 'strlen');
                     $namesCell = !empty($names)
@@ -860,11 +856,7 @@ class ProjectReportController extends BaseController {
                     continue;
                 }
 
-                if (($task['task_type'] ?? 'single_day') === 'date_range' && !empty($task['date_from']) && !empty($task['date_to'])) {
-                    $dateCell = date('d/m/Y', strtotime($task['date_from'])) . '<br><span style="font-size:9px; color:#7f8c8d;">έως ' . date('d/m/Y', strtotime($task['date_to'])) . '</span>';
-                } else {
-                    $dateCell = date('d/m/Y', strtotime($task['display_date'] ?? ($task['task_date'] ?? $task['date_from'])));
-                }
+                $dateCell = $this->formatTaskDateCell($task);
 
                 // One row per technician; the date is shown only on the first row of the day
                 foreach ($rows as $i => $row) {
@@ -1068,6 +1060,31 @@ class ProjectReportController extends BaseController {
         return $html;
     }
     
+    /**
+     * Format the left-column date cell (date + Greek weekday) for task tables.
+     */
+    private function formatTaskDateCell(array $task): string {
+        if (($task['task_type'] ?? 'single_day') === 'date_range' && !empty($task['date_from']) && !empty($task['date_to'])) {
+            $fromTs = strtotime($task['date_from']);
+            $toTs = strtotime($task['date_to']);
+            $fromDay = $fromTs !== false ? getGreekWeekday($fromTs) : '';
+            $toDay = $toTs !== false ? getGreekWeekday($toTs) : '';
+            return date('d/m/Y', $fromTs)
+                . ($fromDay !== '' ? '<br><span style="font-size:8.5px; color:#7f8c8d;">' . $fromDay . '</span>' : '')
+                . '<br><span style="font-size:8.5px; color:#7f8c8d;">έως ' . date('d/m/Y', $toTs)
+                . ($toDay !== '' ? '<br>' . $toDay : '') . '</span>';
+        }
+
+        $rawDate = $task['display_date'] ?? ($task['task_date'] ?? ($task['date_from'] ?? ''));
+        $ts = $rawDate !== '' ? strtotime($rawDate) : false;
+        if ($ts === false) {
+            return '-';
+        }
+        $dayName = getGreekWeekday($ts);
+        return date('d/m/Y', $ts)
+            . ($dayName !== '' ? '<br><span style="font-size:8.5px; color:#7f8c8d;">' . $dayName . '</span>' : '');
+    }
+
     /**
      * Normalize an incoming date string (Y-m-d or d/m/Y) to Y-m-d.
      */

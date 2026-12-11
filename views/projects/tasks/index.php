@@ -153,6 +153,7 @@ if (!isset($isTabView)) {
     <div class="card shadow">
         <div class="card-body">
             <?php if (!empty($tasks)): ?>
+                <?php require_once __DIR__ . '/../../../helpers/greek_weekday.php'; ?>
                 <div class="table-responsive">
                     <table class="table table-hover align-middle">
                         <thead class="table-light">
@@ -174,13 +175,29 @@ if (!isset($isTabView)) {
                                 <tr>
                                     <td>
                                         <?php if ($task['task_type'] === 'single_day'): ?>
+                                            <?php $taskTs = !empty($task['task_date']) ? strtotime($task['task_date']) : false; ?>
                                             <i class="fas fa-calendar-day text-primary me-1"></i>
-                                            <?= date('d/m/Y', strtotime($task['task_date'])) ?>
+                                            <?= $taskTs !== false ? date('d/m/Y', $taskTs) : '-' ?>
+                                            <?php if ($taskTs !== false): ?>
+                                                <br><small class="text-muted"><?= getGreekWeekday($taskTs) ?></small>
+                                            <?php endif; ?>
                                         <?php else: ?>
+                                            <?php
+                                            $fromTs = !empty($task['date_from']) ? strtotime($task['date_from']) : false;
+                                            $toTs = !empty($task['date_to']) ? strtotime($task['date_to']) : false;
+                                            ?>
                                             <i class="fas fa-calendar-week text-info me-1"></i>
-                                            <?= date('d/m/Y', strtotime($task['date_from'])) ?>
+                                            <?= $fromTs !== false ? date('d/m/Y', $fromTs) : '-' ?>
+                                            <?php if ($fromTs !== false): ?>
+                                                <small class="text-muted">(<?= getGreekWeekday($fromTs) ?>)</small>
+                                            <?php endif; ?>
                                             <br>
-                                            <small class="text-muted">έως <?= date('d/m/Y', strtotime($task['date_to'])) ?></small>
+                                            <small class="text-muted">
+                                                έως <?= $toTs !== false ? date('d/m/Y', $toTs) : '-' ?>
+                                                <?php if ($toTs !== false): ?>
+                                                    (<?= getGreekWeekday($toTs) ?>)
+                                                <?php endif; ?>
+                                            </small>
                                         <?php endif; ?>
                                     </td>
                                     <td>

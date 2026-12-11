@@ -1,5 +1,11 @@
 # HandyCRM - Change Log
 
+## [1.8.75] - 2026-12-11
+### Improved
+- **Εμφάνιση ημέρας εβδομάδας (Δευτέρα, Τρίτη, κτλ.) στις ημερομηνίες εργασιών** ([greek_weekday.php](helpers/greek_weekday.php), [ProjectReportController.php](controllers/ProjectReportController.php), [views/projects/tasks/index.php](views/projects/tasks/index.php), [views/projects/show.php](views/projects/show.php)):
+  - Στην αριστερή στήλη `ΗΜΕΡΟΜΗΝΙΑ` των πινάκων **ΕΡΓΑΣΙΕΣ** και **ΤΕΧΝΙΚΟΙ ΑΝΑ ΗΜΕΡΑ** του PDF Αναφοράς Έργου εμφανίζεται πλέον η ελληνική ημέρα της εβδομάδας κάτω από κάθε ημερομηνία.
+  - Προστέθηκε η ίδια ένδειξη ημέρας και στη λίστα εργασιών του έργου (tab **Εργασίες**) καθώς και στη λίστα επιλογής εργασιών του modal Αναφοράς Έργου.
+
 ## [1.8.74] - 2026-12-11
 ### Fixed
 - **Διόρθωση φίλτρου ημερομηνιών (`dd/mm/yyyy`) στην Αναφορά Έργου** ([show.php](views/projects/show.php), [date-formatter.js](assets/js/date-formatter.js)):

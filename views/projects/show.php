@@ -1435,11 +1435,15 @@ if (!isset($reportTaskOptions)) {
                                 <div class="text-muted small">Το έργο δεν έχει καταχωρημένες εργασίες.</div>
                             <?php else: ?>
                                 <div id="reportTasksList" style="max-height: 220px; overflow-y: auto; border: 1px solid #dee2e6; border-radius: 6px; padding: 10px;">
+                                    <?php require_once __DIR__ . '/../../helpers/greek_weekday.php'; ?>
                                     <?php foreach ($reportTaskOptions as $rto):
                                         if (($rto['task_type'] ?? 'single_day') === 'date_range' && !empty($rto['date_from']) && !empty($rto['date_to'])) {
-                                            $rtoDisplayDate = date('d/m/Y', strtotime($rto['date_from'])) . ' έως ' . date('d/m/Y', strtotime($rto['date_to']));
+                                            $rtoFromTs = strtotime($rto['date_from']);
+                                            $rtoToTs = strtotime($rto['date_to']);
+                                            $rtoDisplayDate = date('d/m/Y', $rtoFromTs) . ' (' . getGreekWeekday($rtoFromTs) . ') έως ' . date('d/m/Y', $rtoToTs) . ' (' . getGreekWeekday($rtoToTs) . ')';
                                         } else {
-                                            $rtoDisplayDate = date('d/m/Y', strtotime($rto['task_date'] ?? $rto['date_from'] ?? 'now'));
+                                            $rtoTs = strtotime($rto['task_date'] ?? $rto['date_from'] ?? 'now');
+                                            $rtoDisplayDate = date('d/m/Y', $rtoTs) . ' (' . getGreekWeekday($rtoTs) . ')';
                                         }
                                     ?>
                                     <div class="form-check report-task-row"
