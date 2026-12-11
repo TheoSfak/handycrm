@@ -89,9 +89,9 @@ class ProjectReportController extends BaseController {
             $this->redirect('/projects');
         }
 
-        // Get date filters
-        $fromDate = isset($_POST['from_date']) && !empty($_POST['from_date']) ? $_POST['from_date'] : null;
-        $toDate = isset($_POST['to_date']) && !empty($_POST['to_date']) ? $_POST['to_date'] : null;
+        // Get date filters (accept both Y-m-d and d/m/Y)
+        $fromDate = $this->normalizeDateInput($_POST['from_date'] ?? null);
+        $toDate = $this->normalizeDateInput($_POST['to_date'] ?? null);
 
         // Get selected task IDs (null = no restriction, empty array = nothing selected)
         $taskIds = null;
@@ -482,6 +482,7 @@ class ProjectReportController extends BaseController {
         
         // Check if email sending is requested
         $sendByEmail = isset($_POST['send_by_email']) && $_POST['send_by_email'] == '1';
+        $filename = $this->buildReportFilename($reportName, $fromDate, $toDate, $tasks);
         
         if ($sendByEmail) {
             // Send PDF via email
@@ -496,16 +497,8 @@ class ProjectReportController extends BaseController {
                 exit;
             }
             
-            // Generate PDF to temp file
-            // Transliterate Greek to Latin for filename compatibility
-            $filenameBase = !empty($reportName) ? $reportName : 'Report';
-            $filenameBase = $this->transliterateGreek($filenameBase);
-            $filenameBase = preg_replace('/[^a-zA-Z0-9\s]/', '', $filenameBase);
-            $filenameBase = str_replace(' ', '_', $filenameBase);
-            $filenameBase = preg_replace('/_+/', '_', $filenameBase);
-            $dateFormatted = date('d_m_Y');
-            $filename = 'Anafora_Ergou_' . $filenameBase . '_' . $dateFormatted . '.pdf';
-            $tempPdfPath = sys_get_temp_dir() . '/' . $filename;
+            // Generate PDF to an ASCII temp file on disk; keep the Greek name for the attachment
+            $tempPdfPath = sys_get_temp_dir() . '/project_report_' . uniqid('', true) . '.pdf';
             
             $pdf->Output($tempPdfPath, 'F');
             
@@ -557,14 +550,6 @@ class ProjectReportController extends BaseController {
             }
         } else {
             // Normal PDF download
-            // Transliterate Greek to Latin for filename compatibility
-            $filenameBase = !empty($reportName) ? $reportName : 'Report';
-            $filenameBase = $this->transliterateGreek($filenameBase);
-            $filenameBase = preg_replace('/[^a-zA-Z0-9\s]/', '', $filenameBase);
-            $filenameBase = str_replace(' ', '_', $filenameBase);
-            $filenameBase = preg_replace('/_+/', '_', $filenameBase);
-            $dateFormatted = date('d_m_Y');
-            $filename = 'Anafora_Ergou_' . $filenameBase . '_' . $dateFormatted . '.pdf';
             $pdf->Output($filename, 'I');
         }
     }
@@ -1084,21 +1069,81 @@ class ProjectReportController extends BaseController {
     }
     
     /**
-     * Transliterate Greek characters to Latin
+     * Normalize an incoming date string (Y-m-d or d/m/Y) to Y-m-d.
      */
-    private function transliterateGreek($text) {
-        $greek = [
-            'Α' => 'A', 'Β' => 'B', 'Γ' => 'G', 'Δ' => 'D', 'Ε' => 'E', 'Ζ' => 'Z', 'Η' => 'H', 'Θ' => 'Th',
-            'Ι' => 'I', 'Κ' => 'K', 'Λ' => 'L', 'Μ' => 'M', 'Ν' => 'N', 'Ξ' => 'X', 'Ο' => 'O', 'Π' => 'P',
-            'Ρ' => 'R', 'Σ' => 'S', 'Τ' => 'T', 'Υ' => 'Y', 'Φ' => 'F', 'Χ' => 'Ch', 'Ψ' => 'Ps', 'Ω' => 'O',
-            'α' => 'a', 'β' => 'b', 'γ' => 'g', 'δ' => 'd', 'ε' => 'e', 'ζ' => 'z', 'η' => 'h', 'θ' => 'th',
-            'ι' => 'i', 'κ' => 'k', 'λ' => 'l', 'μ' => 'm', 'ν' => 'n', 'ξ' => 'x', 'ο' => 'o', 'π' => 'p',
-            'ρ' => 'r', 'σ' => 's', 'ς' => 's', 'τ' => 't', 'υ' => 'y', 'φ' => 'f', 'χ' => 'ch', 'ψ' => 'ps', 'ω' => 'o',
-            'ά' => 'a', 'έ' => 'e', 'ή' => 'h', 'ί' => 'i', 'ό' => 'o', 'ύ' => 'y', 'ώ' => 'o',
-            'Ά' => 'A', 'Έ' => 'E', 'Ή' => 'H', 'Ί' => 'I', 'Ό' => 'O', 'Ύ' => 'Y', 'Ώ' => 'O',
-            'ϊ' => 'i', 'ϋ' => 'y', 'ΐ' => 'i', 'ΰ' => 'y'
-        ];
-        
-        return strtr($text, $greek);
+    private function normalizeDateInput($value): ?string {
+        $value = trim((string)($value ?? ''));
+        if ($value === '') {
+            return null;
+        }
+        foreach (['Y-m-d', 'd/m/Y'] as $format) {
+            $dt = DateTimeImmutable::createFromFormat('!' . $format, $value);
+            if ($dt !== false && $dt->format($format) === $value) {
+                return $dt->format('Y-m-d');
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Format a Y-m-d date for the exported PDF filename (e.g. 5_12_2026).
+     */
+    private function formatFilenameDate(string $ymdDate): string {
+        $dt = DateTimeImmutable::createFromFormat('!Y-m-d', $ymdDate);
+        return $dt !== false ? $dt->format('j_n_Y') : str_replace('-', '_', $ymdDate);
+    }
+
+    /**
+     * Build the exported PDF filename:
+     * Αναφορά_Έργου_<Όνομα_Έργου>_<Επιλεγμένες_Ημερομηνίες>.pdf
+     */
+    private function buildReportFilename($reportName, $fromDate, $toDate, array $tasks = []): string {
+        $filenameBase = trim((string)($reportName ?? ''));
+        $filenameBase = preg_replace('/[^\p{L}\p{N}\s_]/u', '', $filenameBase);
+        $filenameBase = preg_replace('/[\s_]+/u', '_', $filenameBase);
+        $filenameBase = trim((string)$filenameBase, '_');
+        if ($filenameBase === '') {
+            $filenameBase = 'Έργο';
+        }
+
+        if ($fromDate && $toDate) {
+            $fromPart = $this->formatFilenameDate($fromDate);
+            $toPart = $this->formatFilenameDate($toDate);
+            $datePart = $fromPart === $toPart ? $fromPart : ($fromPart . '_έως_' . $toPart);
+        } elseif ($fromDate) {
+            $datePart = 'Από_' . $this->formatFilenameDate($fromDate);
+        } elseif ($toDate) {
+            $datePart = 'Έως_' . $this->formatFilenameDate($toDate);
+        } else {
+            $taskDates = [];
+            foreach ($tasks as $task) {
+                if (($task['task_type'] ?? 'single_day') === 'date_range') {
+                    $dFrom = $this->normalizeDateInput($task['date_from'] ?? null);
+                    $dTo = $this->normalizeDateInput($task['date_to'] ?? null);
+                    if ($dFrom !== null) {
+                        $taskDates[] = $dFrom;
+                    }
+                    if ($dTo !== null) {
+                        $taskDates[] = $dTo;
+                    }
+                } else {
+                    $d = $this->normalizeDateInput($task['task_date'] ?? ($task['date_from'] ?? null));
+                    if ($d !== null) {
+                        $taskDates[] = $d;
+                    }
+                }
+            }
+
+            if (!empty($taskDates)) {
+                sort($taskDates);
+                $minDate = $this->formatFilenameDate($taskDates[0]);
+                $maxDate = $this->formatFilenameDate($taskDates[count($taskDates) - 1]);
+                $datePart = $minDate === $maxDate ? $minDate : ($minDate . '_έως_' . $maxDate);
+            } else {
+                $datePart = 'Όλες_οι_Ημερομηνίες';
+            }
+        }
+
+        return 'Αναφορά_Έργου_' . $filenameBase . '_' . $datePart . '.pdf';
     }
 }
