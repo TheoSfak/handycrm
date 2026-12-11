@@ -1,5 +1,11 @@
 # HandyCRM - Change Log
 
+## [1.8.74] - 2026-12-11
+### Fixed
+- **Διόρθωση φίλτρου ημερομηνιών (`dd/mm/yyyy`) στην Αναφορά Έργου** ([show.php](views/projects/show.php), [date-formatter.js](assets/js/date-formatter.js)):
+  - Η JavaScript επιλογής εργασιών στο modal της αναφοράς μετατρέπει πλέον τις ελληνικές ημερομηνίες `dd/mm/yyyy` σε `YYYY-MM-DD` (`normalizeReportDateToYmd`) πριν συγκρίνει με τις ημερομηνίες των εργασιών, ώστε να μην εμφανίζονται `0` εργασίες όταν ο χρήστης επιλέγει προσαρμοσμένο εύρος ημερομηνιών.
+  - Διορθώθηκε το [date-formatter.js](assets/js/date-formatter.js) ώστε να παραλείπει τη μετατροπή σε ακυρωμένες υποβολές (`e.defaultPrevented`), να καθαρίζει παλιά hidden inputs και να επαναφέρει τα `name` των πεδίων μετά από υποβολές με `target="_blank"`.
+
 ## [1.8.73] - 2026-12-11
 ### Improved
 - **Όνομα αρχείου εξαγωγής PDF στην Αναφορά Έργου** ([ProjectReportController.php](controllers/ProjectReportController.php)):

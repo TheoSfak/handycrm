@@ -1660,20 +1660,37 @@ function getReportTaskRows() {
     return Array.prototype.slice.call(document.querySelectorAll('.report-task-row'));
 }
 
+function normalizeReportDateToYmd(val) {
+    if (!val) return '';
+    val = String(val).trim();
+    if (/^\d{4}-\d{2}-\d{2}$/.test(val)) {
+        return val;
+    }
+    var m = val.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
+    if (m) {
+        var day = m[1].padStart(2, '0');
+        var month = m[2].padStart(2, '0');
+        return m[3] + '-' + month + '-' + day;
+    }
+    return '';
+}
+
 function taskRowMatchesDateFilter(row, allDates, fromDate, toDate) {
-    if (allDates || !fromDate || !toDate) {
+    var fromYmd = normalizeReportDateToYmd(fromDate);
+    var toYmd = normalizeReportDateToYmd(toDate);
+    if (allDates || !fromYmd || !toYmd) {
         return true;
     }
     var type = row.getAttribute('data-type');
     if (type === 'date_range') {
-        var dFrom = row.getAttribute('data-date-from');
-        var dTo = row.getAttribute('data-date-to');
+        var dFrom = normalizeReportDateToYmd(row.getAttribute('data-date-from'));
+        var dTo = normalizeReportDateToYmd(row.getAttribute('data-date-to'));
         if (!dFrom || !dTo) return false;
-        return dFrom <= toDate && dTo >= fromDate;
+        return dFrom <= toYmd && dTo >= fromYmd;
     }
-    var d = row.getAttribute('data-date');
+    var d = normalizeReportDateToYmd(row.getAttribute('data-date'));
     if (!d) return false;
-    return d >= fromDate && d <= toDate;
+    return d >= fromYmd && d <= toYmd;
 }
 
 function updateTaskVisibility() {
@@ -1708,8 +1725,14 @@ document.addEventListener('DOMContentLoaded', function() {
     var toDateEl = document.getElementById('to_date');
 
     if (allDatesCheck) allDatesCheck.addEventListener('change', updateTaskVisibility);
-    if (fromDateEl) fromDateEl.addEventListener('change', updateTaskVisibility);
-    if (toDateEl) toDateEl.addEventListener('change', updateTaskVisibility);
+    if (fromDateEl) {
+        fromDateEl.addEventListener('change', updateTaskVisibility);
+        fromDateEl.addEventListener('input', updateTaskVisibility);
+    }
+    if (toDateEl) {
+        toDateEl.addEventListener('change', updateTaskVisibility);
+        toDateEl.addEventListener('input', updateTaskVisibility);
+    }
 
     getReportTaskRows().forEach(function(row) {
         row.querySelector('.report-task-checkbox').addEventListener('change', updateTaskCounter);
@@ -1742,6 +1765,7 @@ document.addEventListener('DOMContentLoaded', function() {
 
     var reportForm = document.getElementById('reportForm');
     reportForm.addEventListener('submit', function(e) {
+        updateTaskVisibility();
         var rows = getReportTaskRows();
         if (rows.length === 0) {
             return; // project has no tasks at all — nothing to guard

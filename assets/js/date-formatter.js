@@ -13,6 +13,10 @@ document.addEventListener('DOMContentLoaded', function() {
     dateInputs.forEach(input => {
         // Change type to text to allow custom format
         input.setAttribute('type', 'text');
+        input.setAttribute('data-date-formatter', '1');
+        if (input.name) {
+            input.dataset.originalName = input.name;
+        }
         
         // Add placeholder
         input.setAttribute('placeholder', 'ηη/μμ/εεεε');
@@ -83,20 +87,44 @@ document.addEventListener('DOMContentLoaded', function() {
     // Convert form submission to send dates in YYYY-MM-DD format for backend
     document.querySelectorAll('form').forEach(form => {
         form.addEventListener('submit', function(e) {
-            const textDateInputs = form.querySelectorAll('input[type="text"][pattern*="\\\\d{2}"]');
+            if (e.defaultPrevented) {
+                return;
+            }
+
+            // Clean up any leftover hidden inputs from prior target="_blank" submissions
+            form.querySelectorAll('input[type="hidden"][data-date-formatter-hidden="1"]').forEach(el => el.remove());
+
+            const textDateInputs = form.querySelectorAll('input[data-date-formatter="1"]');
             
             textDateInputs.forEach(input => {
-                if (input.value && input.value.match(/^\d{2}\/\d{2}\/\d{4}$/)) {
+                // Restore original name if a prior submit temporarily removed it
+                if (!input.name && input.dataset.originalName) {
+                    input.setAttribute('name', input.dataset.originalName);
+                }
+
+                if (input.value && input.value.match(/^\d{2}\/\d{2}\/\d{4}$/) && input.name) {
                     const [day, month, year] = input.value.split('/');
+                    const origName = input.name;
+                    input.dataset.originalName = origName;
+
                     // Create hidden input with YYYY-MM-DD format
                     const hiddenInput = document.createElement('input');
                     hiddenInput.type = 'hidden';
-                    hiddenInput.name = input.name;
+                    hiddenInput.name = origName;
                     hiddenInput.value = `${year}-${month}-${day}`;
+                    hiddenInput.setAttribute('data-date-formatter-hidden', '1');
                     form.appendChild(hiddenInput);
                     
-                    // Remove name from visible input to avoid duplicate submission
+                    // Temporarily remove name from visible input to avoid duplicate submission
                     input.removeAttribute('name');
+                    setTimeout(() => {
+                        if (!input.name && input.dataset.originalName) {
+                            input.setAttribute('name', input.dataset.originalName);
+                        }
+                        if (hiddenInput.parentNode) {
+                            hiddenInput.remove();
+                        }
+                    }, 0);
                 }
             });
         });
