@@ -1,5 +1,13 @@
 # HandyCRM - Change Log
 
+## [1.8.76] - 2026-12-22
+### Added
+- **Αίτηση Διακοπής** ([OutageRequestController.php](controllers/OutageRequestController.php), [OutageRequestPdf.php](classes/OutageRequestPdf.php), [views/outage_requests](views/outage_requests/form.php)):
+  - Νέα σελίδα στο μενού «Εργασίες» (μόνο για admin) με φόρμα και ιστορικό αιτήσεων διακοπής παροχής Μέσης Τάσης.
+  - Διακοπή μίας ή πολλών ημερών, προεπισκόπηση και λήψη PDF, αποστολή του PDF με email.
+  - Η σφραγίδα/υπογραφή ανεβαίνει από τη σελίδα και αποθηκεύεται εκτός git (`storage/outage/`).
+  - Νέος πίνακας `outage_requests` (migration 030).
+
 ## [1.8.75] - 2026-12-11
 ### Improved
 - **Εμφάνιση ημέρας εβδομάδας (Δευτέρα, Τρίτη, κτλ.) στις ημερομηνίες εργασιών** ([greek_weekday.php](helpers/greek_weekday.php), [ProjectReportController.php](controllers/ProjectReportController.php), [views/projects/tasks/index.php](views/projects/tasks/index.php), [views/projects/show.php](views/projects/show.php)):

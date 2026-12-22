@@ -567,6 +567,39 @@ if ($currentRoute === '/' || $currentRoute === '/dashboard') {
         echo "<h1>404 - Maintenance offer page not found</h1>";
     }
 
+} elseif (strpos($currentRoute, '/outage-requests') === 0) {
+    if (!isset($_SESSION['user_id'])) {
+        header('Location: ?route=/login');
+        exit;
+    }
+
+    require_once 'controllers/OutageRequestController.php';
+    $controller = new OutageRequestController();
+    $isPost = $_SERVER['REQUEST_METHOD'] === 'POST';
+
+    if ($currentRoute === '/outage-requests' || $currentRoute === '/outage-requests/') {
+        $controller->index();
+    } elseif ($currentRoute === '/outage-requests/create') {
+        $controller->create();
+    } elseif ($currentRoute === '/outage-requests/store' && $isPost) {
+        $controller->save();
+    } elseif ($currentRoute === '/outage-requests/preview' && $isPost) {
+        $controller->preview();
+    } elseif ($currentRoute === '/outage-requests/stamp' && $isPost) {
+        $controller->uploadStamp();
+    } elseif (preg_match('#^/outage-requests/edit/(\d+)$#', $currentRoute, $matches)) {
+        $controller->edit((int)$matches[1]);
+    } elseif (preg_match('#^/outage-requests/update/(\d+)$#', $currentRoute, $matches) && $isPost) {
+        $controller->save((int)$matches[1]);
+    } elseif (preg_match('#^/outage-requests/pdf/(\d+)$#', $currentRoute, $matches)) {
+        $controller->pdf((int)$matches[1]);
+    } elseif (preg_match('#^/outage-requests/delete/(\d+)$#', $currentRoute, $matches) && $isPost) {
+        $controller->delete((int)$matches[1]);
+    } else {
+        header('HTTP/1.0 404 Not Found');
+        echo "<h1>404 - Outage request page not found</h1>";
+    }
+
 } elseif (strpos($currentRoute, '/daily-tasks') === 0) {
     // Check if user is logged in
     if (!isset($_SESSION['user_id'])) {

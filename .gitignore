@@ -9,6 +9,9 @@
 /uploads/company/*
 !/uploads/company/.gitignore
 
+# Stamp/signature image for outage requests (never commit)
+/storage/outage/
+
 # Backup directory
 /backups/*
 !/backups/.gitkeep

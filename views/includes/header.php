@@ -722,6 +722,14 @@
             </li>
             <?php endif; ?>
 
+            <?php if ($isAdmin): ?>
+            <li class="nav-item">
+                <a class="nav-link <?= strpos($currentRoute, '/outage-requests') !== false ? 'active' : '' ?>" href="<?= BASE_URL ?>/outage-requests">
+                    <i class="fas fa-plug-circle-xmark"></i> Αίτηση Διακοπής
+                </a>
+            </li>
+            <?php endif; ?>
+
             <?php if ($isAdmin || can('appointments.view')): ?>
             <li class="nav-item">
                 <a class="nav-link <?= strpos($currentRoute, '/appointments') !== false && strpos($currentRoute, '/calendar') === false ? 'active' : '' ?>" href="<?= BASE_URL ?>/appointments">
@@ -872,6 +880,7 @@
                     elseif (strpos($uri, '/maintenance-offers') !== false) echo 'Προσφορές Συντήρησης';
                     elseif (strpos($uri, '/maintenances') !== false) echo 'Συντηρήσεις Υ/Σ';
                     elseif (strpos($uri, '/daily-tasks') !== false) echo 'Εργασίες Ημέρας';
+                    elseif (strpos($uri, '/outage-requests') !== false) echo 'Αίτηση Διακοπής';
                     elseif (strpos($uri, '/appointments/calendar') !== false) echo __('menu.calendar');
                     elseif (strpos($uri, '/appointments') !== false) echo __('menu.appointments');
                     elseif (strpos($uri, '/quotes') !== false)      echo __('menu.quotes');
