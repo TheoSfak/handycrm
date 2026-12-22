@@ -1,5 +1,12 @@
 # HandyCRM - Change Log
 
+## [1.8.77] - 2026-12-22
+### Fixed
+- **Αίτηση Διακοπής, PDF** ([OutageRequestPdf.php](classes/OutageRequestPdf.php)): αλλαγή γραμματοσειράς σε FreeSans, ώστε τα «Δ» να μην εμφανίζονται παραμορφωμένα.
+
+### Improved
+- **Αίτηση Διακοπής, φόρμα** ([OutageRequestController.php](controllers/OutageRequestController.php)): ο λόγος διακοπής είναι προσυμπληρωμένος στη νέα αίτηση.
+
 ## [1.8.76] - 2026-12-22
 ### Added
 - **Αίτηση Διακοπής** ([OutageRequestController.php](controllers/OutageRequestController.php), [OutageRequestPdf.php](classes/OutageRequestPdf.php), [views/outage_requests](views/outage_requests/form.php)):

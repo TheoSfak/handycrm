@@ -6,6 +6,7 @@ require_once __DIR__ . '/../classes/OutageRequestPdf.php';
 
 class OutageRequestController extends BaseController {
     public const DEFAULT_EMAIL = 'Keddirakliou@gmail.com';
+    public const DEFAULT_REASON = 'ετήσιας συντήρησης υποσταθμού μέσης τάσης';
     private const STAMP_DIR = __DIR__ . '/../storage/outage';
 
     private OutageRequest $requests;
@@ -32,6 +33,7 @@ class OutageRequestController extends BaseController {
         $this->form([
             'request_date'    => date('Y-m-d'),
             'recipient_email' => self::DEFAULT_EMAIL,
+            'reason'          => self::DEFAULT_REASON,
         ]);
     }
 

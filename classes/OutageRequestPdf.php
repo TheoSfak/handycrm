@@ -8,7 +8,7 @@ class OutageRequestPdf {
     private const NAVY  = [15, 23, 42];
     private const AMBER = [245, 158, 11];
     private const BROWN = [180, 83, 9];
-    private const FONT  = 'dejavusans';
+    private const FONT  = 'freesans'; // DejaVu draws a spike on top of Δ in browser PDF viewers
     private const LEFT  = 16;
     private const WIDTH = 178;
 
