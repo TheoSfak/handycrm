@@ -432,6 +432,8 @@ if ($currentRoute === '/' || $currentRoute === '/dashboard') {
         $controller->markRenewed($matches[1]);
     } elseif (preg_match('/\/maintenances\/exportPDF\/(\d+)/', $currentRoute, $matches)) {
         $controller->exportPDF($matches[1]);
+    } elseif (preg_match('/\/maintenances\/exportReportPDF\/(\d+)/', $currentRoute, $matches)) {
+        $controller->exportReportPDF($matches[1]);
     } elseif (preg_match('/\/maintenances\/exportExcel\/(\d+)/', $currentRoute, $matches)) {
         $controller->exportExcel($matches[1]);
     } else {

@@ -28,7 +28,7 @@ class CustomMaintenancePDF extends TCPDF {
         // Position at 15 mm from bottom
         $this->SetY(-15);
         // Set font
-        $this->SetFont('dejavusans', '', 8);
+        $this->SetFont('freesans', '', 8);
         
         // Company info
         $footerText = self::$footerText;
@@ -50,7 +50,7 @@ class CustomMaintenancePDF extends TCPDF {
         
         // Page number
         $this->SetY(-8);
-        $this->SetFont('dejavusans', 'I', 7);
+        $this->SetFont('freesans', 'I', 7);
         $this->Cell(0, 3, 'Σελίδα ' . $this->getAliasNumPage() . ' από ' . $this->getAliasNbPages(), 0, 0, 'C');
     }
 }
@@ -1215,6 +1215,76 @@ class TransformerMaintenanceController extends BaseController {
     }
     
     /**
+     * Build the maintenance report PDF (shared between direct export and email attachment)
+     */
+    private function buildMaintenancePdf(array $maintenance): CustomMaintenancePDF {
+        require_once __DIR__ . '/../lib/tcpdf/tcpdf.php';
+
+        CustomMaintenancePDF::$footerText = (function() {
+            try {
+                $n = Settings::get('company_name',    'ECOWATT Ενεργειακές Λύσεις');
+                $w = Settings::get('company_website', 'ecowatt-energy.gr');
+                $e = Settings::get('company_email',   'info@ecowatt-energy.gr');
+                $p = Settings::get('company_phone',   '');
+            } catch (\Exception $ex) {
+                $n = 'ECOWATT Ενεργειακές Λύσεις'; $w = 'ecowatt-energy.gr';
+                $e = 'info@ecowatt-energy.gr'; $p = '';
+            }
+            return implode(' | ', array_filter([$n, $w, $e, $p ? 'Τηλ: '.$p : '']));
+        })();
+
+        $pdf = new CustomMaintenancePDF('P', 'mm', 'A4', true, 'UTF-8', false);
+        $pdf->SetCreator('ECOWATT HandyCRM');
+        $pdf->SetAuthor('ECOWATT Ενεργειακές Λύσεις');
+        $pdf->SetTitle('Αναφορά Συντήρησης - ' . ($maintenance['customer_name'] ?? ''));
+        $pdf->SetSubject('Maintenance Report');
+        $pdf->SetFont('freesans', '', 10, '', true);
+        $pdf->setHeaderData('', 0, 'ECOWATT HandyCRM', 'Αναφορά Συντήρησης Υποσταθμού', array(0, 102, 204), array(0, 64, 128));
+        $pdf->setHeaderFont(Array('freesans', '', 10, '', true));
+        $pdf->setFooterFont(Array('freesans', '', 8, '', true));
+        $pdf->SetMargins(15, 24, 15);
+        $pdf->SetHeaderMargin(5);
+        $pdf->SetFooterMargin(20);
+        $pdf->SetAutoPageBreak(TRUE, 22);
+        $pdf->AddPage();
+
+        $html = $this->generateMaintenanceReportHTML($maintenance);
+        $pdf->writeHTMLCell(0, 0, '', '', $html, 0, 1, 0, true, '', true);
+
+        return $pdf;
+    }
+
+    /**
+     * Direct PDF export (inline view, or download with ?download=1)
+     */
+    public function exportReportPDF($id) {
+        $maintenance = $this->maintenanceModel->find($id);
+
+        if (!$maintenance) {
+            $_SESSION['error'] = 'Η συντήρηση δεν βρέθηκε';
+            header('Location: ' . BASE_URL . '/maintenances');
+            exit;
+        }
+
+        $pdf = $this->buildMaintenancePdf($maintenance);
+        $dateFormatted = date('d_m_Y', strtotime($maintenance['maintenance_date']));
+        $safeCustomer = trim(preg_replace('/[\\\\\/:*?"<>|\x00-\x1f]+/u', ' ', (string)$maintenance['customer_name']));
+        $filename = 'Αναφορά Συντήρησης_' . $safeCustomer . '_' . $dateFormatted . '.pdf';
+        $output = $pdf->Output('', 'S');
+
+        while (ob_get_level() > 0) {
+            ob_end_clean();
+        }
+        $disposition = isset($_GET['download']) ? 'attachment' : 'inline';
+        header('Content-Type: application/pdf');
+        header("Content-Disposition: {$disposition}; filename=\"maintenance-report.pdf\"; filename*=UTF-8''" . rawurlencode($filename));
+        header('Content-Length: ' . strlen($output));
+        header('Cache-Control: max-age=0');
+        echo $output;
+        exit;
+    }
+
+    /**
      * Send maintenance report by email
      */
     public function sendEmail($id) {
@@ -1254,53 +1324,7 @@ class TransformerMaintenanceController extends BaseController {
                 $filename = 'Maintenance_Report_' . $customerName . '_' . $dateFormatted . '.pdf';
                 $tempPdfPath = sys_get_temp_dir() . '/' . $filename;
                 
-                // Create PDF with TCPDF
-                require_once __DIR__ . '/../lib/tcpdf/tcpdf.php';
-
-                CustomMaintenancePDF::$footerText = (function() {
-                    try {
-                        $n = Settings::get('company_name',    'ECOWATT Ενεργειακές Λύσεις');
-                        $w = Settings::get('company_website', 'ecowatt-energy.gr');
-                        $e = Settings::get('company_email',   'info@ecowatt-energy.gr');
-                        $p = Settings::get('company_phone',   '');
-                    } catch (\Exception $ex) {
-                        $n = 'ECOWATT Ενεργειακές Λύσεις'; $w = 'ecowatt-energy.gr';
-                        $e = 'info@ecowatt-energy.gr'; $p = '';
-                    }
-                    return implode(' | ', array_filter([$n, $w, $e, $p ? 'Τηλ: '.$p : '']));
-                })();
-
-                $pdf = new CustomMaintenancePDF('P', 'mm', 'A4', true, 'UTF-8', false);
-                
-                // Set Greek language and font
-                $pdf->SetCreator('ECOWATT HandyCRM');
-                $pdf->SetAuthor('ECOWATT Ενεργειακές Λύσεις');
-                $pdf->SetTitle('Αναφορά Συντήρησης');
-                $pdf->SetSubject('Maintenance Report');
-                
-                // Use Greek-compatible font
-                $pdf->SetFont('dejavusans', '', 10, '', true);
-                
-                // Set header
-                $pdf->setHeaderData('', 0, 'ECOWATT HandyCRM', 'Αναφορά Συντήρησης Υποσταθμού', array(0,102,204), array(0,64,128));
-                $pdf->setHeaderFont(Array('dejavusans', '', 10, '', true));
-                $pdf->setFooterFont(Array('dejavusans', '', 8, '', true));
-                
-                // Set margins
-                $pdf->SetMargins(15, 27, 15);
-                $pdf->SetHeaderMargin(5);
-                $pdf->SetFooterMargin(20); // Increased for custom footer
-                $pdf->SetAutoPageBreak(TRUE, 25);
-                
-                // Add page
-                $pdf->AddPage();
-                
-                // Generate HTML content with proper encoding
-                $html = $this->generateMaintenanceReportHTML($maintenance);
-                
-                // Write HTML with Greek font
-                $pdf->writeHTMLCell(0, 0, '', '', $html, 0, 1, 0, true, '', true);
-                
+                $pdf = $this->buildMaintenancePdf($maintenance);
                 $pdf->Output($tempPdfPath, 'F');
                 
                 // Send email with PHPMailer
@@ -1346,12 +1370,12 @@ class TransformerMaintenanceController extends BaseController {
      * Generate HTML for maintenance report (for TCPDF)
      */
     private function generateMaintenanceReportHTML($maintenance) {
-        // Ensure UTF-8 encoding for all text
-        $customerName = mb_convert_encoding($maintenance['customer_name'], 'UTF-8', 'auto');
-        $address = mb_convert_encoding($maintenance['address'] ?? '-', 'UTF-8', 'auto');
-        $phone = mb_convert_encoding($maintenance['phone'] ?? '-', 'UTF-8', 'auto');
-        $otherDetails = mb_convert_encoding($maintenance['other_details'] ?? '-', 'UTF-8', 'auto');
-        $observations = mb_convert_encoding($maintenance['observations'] ?? '-', 'UTF-8', 'auto');
+        $esc = fn($v) => htmlspecialchars((string)($v ?? ''), ENT_QUOTES, 'UTF-8');
+
+        $customerName = $esc($maintenance['customer_name'] ?? '-');
+        $address = $esc(!empty($maintenance['address']) ? $maintenance['address'] : '-');
+        $phone = $esc(!empty($maintenance['phone']) ? $maintenance['phone'] : '-');
+        $otherDetails = $esc(!empty($maintenance['other_details']) ? $maintenance['other_details'] : '-');
         
         // Parse transformers data - same logic as Excel export
         $transformers = [];
@@ -1374,98 +1398,118 @@ class TransformerMaintenanceController extends BaseController {
                 'oil_v5' => $maintenance['oil_breakdown_v5'] ?? ''
             ]];
         }
+
+        $oilCount = 0;
+        $dryCount = 0;
+        foreach ($transformers as $t) {
+            if (($t['type'] ?? 'oil') === 'dry') {
+                $dryCount++;
+            } else {
+                $oilCount++;
+            }
+        }
+        $summaryParts = [];
+        if ($oilCount > 0) $summaryParts[] = $oilCount . ' Ελαίου';
+        if ($dryCount > 0) $summaryParts[] = $dryCount . ' Ξηρού Τύπου';
+        $transformersSummary = count($transformers) . ' (' . implode(', ', $summaryParts) . ')';
         
         $html = '
         <style>
-            body { font-family: dejavusans; }
-            h1 { color: #0066cc; font-size: 16px; font-weight: bold; margin-bottom: 15px; text-align: center; }
-            .customer-info { background-color: #f8f9fa; padding: 10px; margin-bottom: 15px; border: 1px solid #ddd; }
+            body { font-family: freesans; color: #1f2a37; }
+            h1 { color: #0066cc; font-size: 16px; font-weight: bold; margin-bottom: 10px; text-align: center; }
+            .customer-info { background-color: #f8f9fa; padding: 8px; margin-bottom: 12px; border: 1px solid #cbd5e1; }
             .customer-info table { width: 100%; }
-            .customer-info th { text-align: left; width: 30%; font-size: 8px; padding: 4px; }
-            .customer-info td { font-size: 8px; padding: 4px; font-weight: bold; }
-            .transformer-section { page-break-inside: avoid; margin-bottom: 20px; border: 2px solid #0066cc; padding: 10px; }
-            .transformer-header { background-color: #0066cc; color: white; padding: 8px; font-size: 12px; font-weight: bold; text-align: center; margin: -10px -10px 10px -10px; }
-            .section-title { background-color: #e9ecef; padding: 5px; font-size: 10px; font-weight: bold; margin-top: 8px; margin-bottom: 5px; border-left: 3px solid #0066cc; }
-            table.measurements { width: 100%; border-collapse: collapse; margin: 5px 0; }
-            table.measurements th, table.measurements td { padding: 5px; border: 1px solid #ddd; text-align: left; font-size: 9px; }
-            table.measurements th { background-color: #e9ecef; font-weight: bold; width: 45%; }
-            table.measurements td { background-color: #ffffff; }
-            .oil-table { width: 100%; border-collapse: collapse; }
-            .oil-table th, .oil-table td { padding: 5px; border: 1px solid #ddd; text-align: center; font-size: 9px; }
+            .customer-info th { text-align: left; width: 22%; font-size: 8.5px; padding: 3px; color: #475569; }
+            .customer-info td { font-size: 8.5px; padding: 3px; font-weight: bold; width: 28%; }
+            .transformer-section { margin-bottom: 14px; border: 1.5px solid #0066cc; padding: 8px; }
+            .transformer-header { background-color: #0066cc; color: #ffffff; padding: 6px; font-size: 11px; font-weight: bold; text-align: center; }
+            .transformer-header-dry { background-color: #d97706; color: #ffffff; padding: 6px; font-size: 11px; font-weight: bold; text-align: center; }
+            .section-title { background-color: #e9ecef; padding: 4px 6px; font-size: 9px; font-weight: bold; margin-top: 6px; margin-bottom: 4px; border-left: 3px solid #0066cc; }
+            table.measurements { width: 100%; border-collapse: collapse; margin: 3px 0; }
+            table.measurements th, table.measurements td { padding: 4px 5px; border: 1px solid #cbd5e1; text-align: left; font-size: 9px; }
+            table.measurements th { background-color: #f1f5f9; font-weight: bold; width: 38%; }
+            table.measurements td { background-color: #ffffff; width: 62%; }
+            .oil-table { width: 100%; border-collapse: collapse; margin: 3px 0; }
+            .oil-table th, .oil-table td { padding: 4px; border: 1px solid #cbd5e1; text-align: center; font-size: 9px; }
             .oil-table th { background-color: #fff3cd; font-weight: bold; }
-            .observations { border: 1px solid #ddd; padding: 8px; margin-top: 10px; font-size: 9px; background-color: #f8f9fa; }
-            .materials-list, .observations-list { font-size: 9px; line-height: 1.6; margin: 5px 0; padding-left: 15px; }
-            .materials-list li, .observations-list li { margin-bottom: 3px; }
+            .dry-note { background-color: #fffbeb; border: 1px solid #fcd34d; color: #92400e; padding: 5px; font-size: 8.5px; text-align: center; margin-top: 4px; }
+            .empty-note { border: 1px solid #cbd5e1; padding: 6px; font-size: 9px; background-color: #f8f9fa; color: #475569; }
+            .materials-list, .observations-list { font-size: 9px; line-height: 1.5; margin: 4px 0; padding-left: 15px; }
         </style>
         
         <h1>ΑΝΑΦΟΡΑ ΣΥΝΤΗΡΗΣΗΣ ΥΠΟΣΤΑΘΜΟΥ</h1>
         
         <div class="customer-info">
-            <table cellpadding="4">
+            <table cellpadding="3">
                 <tr>
                     <th>Όνομα Πελάτη:</th>
                     <td>' . $customerName . '</td>
-                    <th style="width: 25%;">Ημερομηνία Συντήρησης:</th>
-                    <td style="width: 20%;">' . date('d/m/Y', strtotime($maintenance['maintenance_date'])) . '</td>
+                    <th>Ημερομηνία Συντήρησης:</th>
+                    <td>' . date('d/m/Y', strtotime($maintenance['maintenance_date'])) . '</td>
                 </tr>
                 <tr>
                     <th>Διεύθυνση:</th>
                     <td>' . $address . '</td>
-                    <th style="width: 25%;">Επόμενη Συντήρηση:</th>
-                    <td style="width: 20%;">' . date('d/m/Y', strtotime($maintenance['next_maintenance_date'])) . '</td>
+                    <th>Επόμενη Συντήρηση:</th>
+                    <td>' . date('d/m/Y', strtotime($maintenance['next_maintenance_date'])) . '</td>
                 </tr>
                 <tr>
                     <th>Τηλέφωνο:</th>
                     <td>' . $phone . '</td>
-                    <th style="width: 25%;">Λοιπά Στοιχεία:</th>
-                    <td style="width: 20%;">' . $otherDetails . '</td>
+                    <th>Μετασχηματιστές:</th>
+                    <td>' . $esc($transformersSummary) . '</td>
+                </tr>
+                <tr>
+                    <th>Λοιπά Στοιχεία:</th>
+                    <td colspan="3">' . nl2br($otherDetails) . '</td>
                 </tr>
             </table>
         </div>';
         
-        // Loop through each transformer - same structure as Excel
+        // Loop through each transformer - handles all oil/dry combinations independently
         foreach ($transformers as $index => $transformer) {
             $transformerNum = $index + 1;
-            $power = mb_convert_encoding($transformer['power'] ?? '-', 'UTF-8', 'auto');
-            $type = ($transformer['type'] ?? 'oil') == 'oil' ? 'Ελαιομονωμένος' : 'Ξηρού Τύπου';
+            $power = $esc($transformer['power'] ?? '-');
+            $isDry = ($transformer['type'] ?? 'oil') === 'dry';
+            $typeLabel = $isDry ? 'Ξηρού Τύπου' : 'Ελαίου';
+            $headerClass = $isDry ? 'transformer-header-dry' : 'transformer-header';
             
             $html .= '
-        <div class="transformer-section">
-            <div class="transformer-header">ΜΕΤΑΣΧΗΜΑΤΙΣΤΗΣ #' . $transformerNum . ' - ' . $power . ' KVA (' . $type . ')</div>
+        <div class="transformer-section" nobr="true">
+            <div class="' . $headerClass . '">ΜΕΤΑΣΧΗΜΑΤΙΣΤΗΣ #' . $transformerNum . ' - ' . $power . ' kVA (' . $typeLabel . ')</div>
             
-            <div class="section-title">ΜΕΤΡΗΣΕΙΣ ΜΟΝΩΣΗΣ (MΩ)</div>
-            <table class="measurements" cellpadding="5" cellspacing="0">
+            <div class="section-title">ΜΕΤΡΗΣΕΙΣ ΜΟΝΩΣΗΣ</div>
+            <table class="measurements" cellpadding="4" cellspacing="0">
                 <tr>
                     <th>Μετρήσεις Αντίστασης Μόνωσης</th>
-                    <td>' . nl2br(mb_convert_encoding($transformer['insulation'] ?? '-', 'UTF-8', 'auto')) . '</td>
+                    <td>' . nl2br($esc(!empty($transformer['insulation']) ? $transformer['insulation'] : '-')) . '</td>
                 </tr>
             </table>
             
-            <div class="section-title">ΜΕΤΡΗΣΕΙΣ ΑΝΤΙΣΤΑΣΗΣ ΠΕΡΙΕΛΙΞΕΩΝ (Ω)</div>
-            <table class="measurements" cellpadding="5" cellspacing="0">
+            <div class="section-title">ΜΕΤΡΗΣΕΙΣ ΑΝΤΙΣΤΑΣΗΣ ΠΗΝΙΩΝ</div>
+            <table class="measurements" cellpadding="4" cellspacing="0">
                 <tr>
                     <th>Αντιστάσεις Πηνίων (VU, UW, WV)</th>
-                    <td>' . nl2br(mb_convert_encoding($transformer['coil_resistance'] ?? '-', 'UTF-8', 'auto')) . '</td>
+                    <td>' . nl2br($esc(!empty($transformer['coil_resistance']) ? $transformer['coil_resistance'] : '-')) . '</td>
                 </tr>
             </table>
             
-            <div class="section-title">ΜΕΤΡΗΣΗ ΓΕΙΩΣΗΣ (Ω)</div>
-            <table class="measurements" cellpadding="5" cellspacing="0">
+            <div class="section-title">ΜΕΤΡΗΣΗ ΓΕΙΩΣΗΣ</div>
+            <table class="measurements" cellpadding="4" cellspacing="0">
                 <tr>
                     <th>Αντίσταση Γείωσης</th>
-                    <td>' . mb_convert_encoding($transformer['grounding'] ?? '-', 'UTF-8', 'auto') . '</td>
+                    <td>' . $esc(!empty($transformer['grounding']) ? $transformer['grounding'] : '-') . '</td>
                 </tr>
             </table>';
             
-            // Oil breakdown measurements - only for oil type transformers
-            if (($transformer['type'] ?? 'oil') == 'oil' && 
-                (!empty($transformer['oil_v1']) || !empty($transformer['oil_v2']) || 
-                 !empty($transformer['oil_v3']) || !empty($transformer['oil_v4']) || 
-                 !empty($transformer['oil_v5']))) {
-                
+            if ($isDry) {
                 $html .= '
             <div class="section-title">ΔΙΗΛΕΚΤΡΙΚΗ ΑΝΤΟΧΗ ΛΑΔΙΟΥ (kV)</div>
-            <table class="oil-table" cellpadding="5" cellspacing="0">
+            <div class="dry-note"><strong>ΞΗΡΟΥ ΤΥΠΟΥ</strong></div>';
+            } else {
+                $html .= '
+            <div class="section-title">ΔΙΗΛΕΚΤΡΙΚΗ ΑΝΤΟΧΗ ΛΑΔΙΟΥ (kV)</div>
+            <table class="oil-table" cellpadding="4" cellspacing="0">
                 <tr>
                     <th>V1</th>
                     <th>V2</th>
@@ -1474,17 +1518,17 @@ class TransformerMaintenanceController extends BaseController {
                     <th>V5</th>
                 </tr>
                 <tr>
-                    <td>' . mb_convert_encoding($transformer['oil_v1'] ?? '-', 'UTF-8', 'auto') . '</td>
-                    <td>' . mb_convert_encoding($transformer['oil_v2'] ?? '-', 'UTF-8', 'auto') . '</td>
-                    <td>' . mb_convert_encoding($transformer['oil_v3'] ?? '-', 'UTF-8', 'auto') . '</td>
-                    <td>' . mb_convert_encoding($transformer['oil_v4'] ?? '-', 'UTF-8', 'auto') . '</td>
-                    <td>' . mb_convert_encoding($transformer['oil_v5'] ?? '-', 'UTF-8', 'auto') . '</td>
+                    <td>' . $esc(!empty($transformer['oil_v1']) ? $transformer['oil_v1'] : '-') . '</td>
+                    <td>' . $esc(!empty($transformer['oil_v2']) ? $transformer['oil_v2'] : '-') . '</td>
+                    <td>' . $esc(!empty($transformer['oil_v3']) ? $transformer['oil_v3'] : '-') . '</td>
+                    <td>' . $esc(!empty($transformer['oil_v4']) ? $transformer['oil_v4'] : '-') . '</td>
+                    <td>' . $esc(!empty($transformer['oil_v5']) ? $transformer['oil_v5'] : '-') . '</td>
                 </tr>
             </table>';
             }
             
             $html .= '
-        </div>'; // End transformer section
+        </div>';
         }
         
         // Collect all materials and observations from all transformers
@@ -1494,43 +1538,37 @@ class TransformerMaintenanceController extends BaseController {
         foreach ($transformers as $index => $transformer) {
             $transformerNum = $index + 1;
             
-            // Collect materials
             if (!empty($transformer['materials'])) {
-                $materials = trim($transformer['materials']);
-                $materialLines = explode("\n", $materials);
-                foreach ($materialLines as $line) {
+                foreach (explode("\n", trim($transformer['materials'])) as $line) {
                     $line = trim($line);
-                    if (!empty($line)) {
-                        $allMaterials[] = '<li><strong>Μ/Σ ' . $transformerNum . ':</strong> ' . mb_convert_encoding($line, 'UTF-8', 'auto') . '</li>';
+                    if ($line !== '') {
+                        $allMaterials[] = '<li><strong>Μ/Σ ' . $transformerNum . ':</strong> ' . $esc($line) . '</li>';
                     }
                 }
             }
             
-            // Collect observations
             if (!empty($transformer['observations'])) {
-                $observations = trim($transformer['observations']);
-                $observationLines = explode("\n", $observations);
-                foreach ($observationLines as $line) {
+                foreach (explode("\n", trim($transformer['observations'])) as $line) {
                     $line = trim($line);
-                    if (!empty($line)) {
-                        $allObservations[] = '<li><strong>Μ/Σ ' . $transformerNum . ':</strong> ' . mb_convert_encoding($line, 'UTF-8', 'auto') . '</li>';
+                    if ($line !== '') {
+                        $allObservations[] = '<li><strong>Μ/Σ ' . $transformerNum . ':</strong> ' . $esc($line) . '</li>';
                     }
                 }
             }
         }
         
-        // Add Materials Section if available
         if (!empty($allMaterials)) {
             $html .= '
         <div class="section-title">ΥΛΙΚΑ</div>
         <ul class="materials-list">' . implode('', $allMaterials) . '</ul>';
         }
         
-        // Add Observations Section if available
+        $html .= '
+        <div class="section-title">ΠΑΡΑΤΗΡΗΣΕΙΣ</div>';
         if (!empty($allObservations)) {
-            $html .= '
-        <div class="section-title">ΠΑΡΑΤΗΡΗΣΕΙΣ</div>
-        <ul class="observations-list">' . implode('', $allObservations) . '</ul>';
+            $html .= '<ul class="observations-list">' . implode('', $allObservations) . '</ul>';
+        } else {
+            $html .= '<div class="empty-note">Καμία παρατήρηση</div>';
         }
         
         return $html;

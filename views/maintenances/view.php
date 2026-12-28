@@ -24,6 +24,9 @@
                                 <a href="<?= BASE_URL ?>/maintenances/exportPDF/<?= $maintenance['id'] ?>" class="btn btn-primary btn-sm" target="_blank">
                                     <i class="fas fa-file-word"></i> <?= __('maintenances.issue_certificate') ?>
                                 </a>
+                                <a href="<?= BASE_URL ?>/maintenances/exportReportPDF/<?= $maintenance['id'] ?>" class="btn btn-danger btn-sm" target="_blank">
+                                    <i class="fas fa-file-pdf"></i> Έκδοση PDF
+                                </a>
                                 <a href="<?= BASE_URL ?>/maintenances/exportExcel/<?= $maintenance['id'] ?>" class="btn btn-success btn-sm">
                                     <i class="fas fa-file-excel"></i> <?= __('maintenances.export_maintenance_report') ?>
                                 </a>

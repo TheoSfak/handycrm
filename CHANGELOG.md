@@ -1,5 +1,11 @@
 # HandyCRM - Change Log
 
+## [1.8.82] - 2026-12-28
+### Added
+- **Συντηρήσεις Υ/Σ, έκδοση PDF** ([TransformerMaintenanceController.php](controllers/TransformerMaintenanceController.php), [view.php](views/maintenances/view.php), [index.php](index.php)):
+  - Προστέθηκε κουμπί **Έκδοση PDF** (`/maintenances/exportReportPDF/{id}`) δίπλα στα υπάρχοντα κουμπιά, χωρίς αλλαγή σε Word/Excel exports ή φόρμες.
+  - Κοινό PDF builder για άμεση προβολή/λήψη και email attachment με γραμματοσειρά `freesans` (καθαρό `Δ`), ασφαλές HTML escaping, σύνοψη τύπων Μ/Σ, σωστή εμφάνιση για όλους τους συνδυασμούς ελαίου/ξηρού και ένδειξη «Καμία παρατήρηση» όταν δεν υπάρχουν παρατηρήσεις.
+
 ## [1.8.81] - 2026-12-28
 ### Fixed
 - **Συντηρήσεις Υ/Σ, Excel export** ([TransformerMaintenanceController.php](controllers/TransformerMaintenanceController.php)):
