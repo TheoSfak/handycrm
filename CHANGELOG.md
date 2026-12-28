@@ -1,5 +1,13 @@
 # HandyCRM - Change Log
 
+## [1.8.83] - 2026-12-28
+### Changed
+- **Συντηρήσεις Υ/Σ, PDF ακριβώς όπως το Excel** ([TransformerMaintenancePdf.php](classes/TransformerMaintenancePdf.php), [TransformerMaintenanceController.php](controllers/TransformerMaintenanceController.php)):
+  - Νέα κλάση `TransformerMaintenancePdf` που παράγει ακριβές αντίγραφο των σελίδων του Excel template: σελίδα 1 στοιχεία πελάτη & πίνακες ελέγχου, 1 σελίδα ανά Μ/Σ (ελαίου ή ξηρού με σωστό `ΞΗΡΟΥ ΤΥΠΟΥ` και μέσο όρο `V =`), τελευταία σελίδα παρατηρήσεις/«Καμία παρατήρηση» + υπογραφή & σφραγίδα από το template, και footer `ΕΝΤ-7.5.1-01-01 | ΕΚΔ. 1η | ΕΓΚΡΙΣΗ: Σ.Κ.`.
+
+### Fixed
+- **Συντηρήσεις Υ/Σ, Excel export**: στους ξηρού τύπου Μ/Σ μέσα σε μεικτά αρχεία καθαρίζεται πλέον ο τύπος `=AVERAGE(...)` ώστε να μην εμφανίζεται `#ΔΙΑΙΡ/0!`.
+
 ## [1.8.82] - 2026-12-28
 ### Added
 - **Συντηρήσεις Υ/Σ, έκδοση PDF** ([TransformerMaintenanceController.php](controllers/TransformerMaintenanceController.php), [view.php](views/maintenances/view.php), [index.php](index.php)):

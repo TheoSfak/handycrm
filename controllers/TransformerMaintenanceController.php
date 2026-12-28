@@ -1011,6 +1011,11 @@ class TransformerMaintenanceController extends BaseController {
                     }
                     $sheet->setCellValue('A' . $oilRow, 'ΞΗΡΟΥ ΤΥΠΟΥ');
                     $sheet->getStyle('A' . $oilRow)->getAlignment()->setHorizontal(Alignment::HORIZONTAL_CENTER);
+                    // Clear =AVERAGE(...) formula on dry transformer to prevent #DIV/0! / #ΔΙΑΙΡ/0!
+                    $avgCell = 'B' . ($oilRow + 1);
+                    if (is_string($sheet->getCell($avgCell)->getValue()) && strpos($sheet->getCell($avgCell)->getValue(), 'AVERAGE') !== false) {
+                        $sheet->setCellValue($avgCell, '-');
+                    }
                 }
             } else {
                 $sheet->setCellValue('A' . $oilRow, $transformer['oil_v1'] ?? '');
@@ -1215,43 +1220,32 @@ class TransformerMaintenanceController extends BaseController {
     }
     
     /**
-     * Build the maintenance report PDF (shared between direct export and email attachment)
+     * Build the maintenance report PDF (exact Excel template replica, shared by direct export and email)
      */
-    private function buildMaintenancePdf(array $maintenance): CustomMaintenancePDF {
-        require_once __DIR__ . '/../lib/tcpdf/tcpdf.php';
+    private function buildMaintenancePdf(array $maintenance): TCPDF {
+        require_once __DIR__ . '/../classes/TransformerMaintenancePdf.php';
 
-        CustomMaintenancePDF::$footerText = (function() {
-            try {
-                $n = Settings::get('company_name',    'ECOWATT Ενεργειακές Λύσεις');
-                $w = Settings::get('company_website', 'ecowatt-energy.gr');
-                $e = Settings::get('company_email',   'info@ecowatt-energy.gr');
-                $p = Settings::get('company_phone',   '');
-            } catch (\Exception $ex) {
-                $n = 'ECOWATT Ενεργειακές Λύσεις'; $w = 'ecowatt-energy.gr';
-                $e = 'info@ecowatt-energy.gr'; $p = '';
-            }
-            return implode(' | ', array_filter([$n, $w, $e, $p ? 'Τηλ: '.$p : '']));
-        })();
+        $transformers = [];
+        if (!empty($maintenance['transformers_data'])) {
+            $transformers = json_decode($maintenance['transformers_data'], true);
+        }
+        if (empty($transformers)) {
+            $transformers = [[
+                'power' => $maintenance['transformer_power'],
+                'type' => $maintenance['transformer_type'] ?? 'oil',
+                'insulation' => $maintenance['insulation_measurements'],
+                'coil_resistance' => $maintenance['coil_resistance_measurements'],
+                'grounding' => $maintenance['grounding_measurement'],
+                'oil_v1' => $maintenance['oil_breakdown_v1'] ?? '',
+                'oil_v2' => $maintenance['oil_breakdown_v2'] ?? '',
+                'oil_v3' => $maintenance['oil_breakdown_v3'] ?? '',
+                'oil_v4' => $maintenance['oil_breakdown_v4'] ?? '',
+                'oil_v5' => $maintenance['oil_breakdown_v5'] ?? '',
+                'observations' => $maintenance['observations'] ?? '',
+            ]];
+        }
 
-        $pdf = new CustomMaintenancePDF('P', 'mm', 'A4', true, 'UTF-8', false);
-        $pdf->SetCreator('ECOWATT HandyCRM');
-        $pdf->SetAuthor('ECOWATT Ενεργειακές Λύσεις');
-        $pdf->SetTitle('Αναφορά Συντήρησης - ' . ($maintenance['customer_name'] ?? ''));
-        $pdf->SetSubject('Maintenance Report');
-        $pdf->SetFont('freesans', '', 10, '', true);
-        $pdf->setHeaderData('', 0, 'ECOWATT HandyCRM', 'Αναφορά Συντήρησης Υποσταθμού', array(0, 102, 204), array(0, 64, 128));
-        $pdf->setHeaderFont(Array('freesans', '', 10, '', true));
-        $pdf->setFooterFont(Array('freesans', '', 8, '', true));
-        $pdf->SetMargins(15, 24, 15);
-        $pdf->SetHeaderMargin(5);
-        $pdf->SetFooterMargin(20);
-        $pdf->SetAutoPageBreak(TRUE, 22);
-        $pdf->AddPage();
-
-        $html = $this->generateMaintenanceReportHTML($maintenance);
-        $pdf->writeHTMLCell(0, 0, '', '', $html, 0, 1, 0, true, '', true);
-
-        return $pdf;
+        return TransformerMaintenancePdf::build($maintenance, $transformers);
     }
 
     /**
