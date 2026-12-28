@@ -841,35 +841,38 @@ class TransformerMaintenanceController extends BaseController {
         
         $totalTransformers = count($transformers);
         
-        // Determine transformer type for template selection
-        // Check if any transformer is dry type
+        // Determine transformer types across all transformers
         $hasDryType = false;
+        $hasOilType = false;
         foreach ($transformers as $transformer) {
-            if (isset($transformer['type']) && $transformer['type'] === 'dry') {
+            $type = $transformer['type'] ?? 'oil';
+            if ($type === 'dry') {
                 $hasDryType = true;
-                break;
+            } else {
+                $hasOilType = true;
             }
         }
+        $allDryType = $hasDryType && !$hasOilType;
+        $isMixedType = $hasDryType && $hasOilType;
         
-        // Select appropriate template based on number of transformers and type
-        if ($hasDryType) {
-            // Use dry type templates
+        // Select appropriate template:
+        // - All dry -> dry templates (keeps exact dry design)
+        // - All oil OR mixed (oil + dry) -> oil templates (preserves oil cells for oil units;
+        //   dry units are converted to "ΞΗΡΟΥ ΤΥΠΟΥ" individually below)
+        if ($allDryType) {
             if ($totalTransformers == 1) {
                 $templatePath = __DIR__ . '/../templates/maintenance_dry_template_1.xlsx';
             } elseif ($totalTransformers == 2) {
                 $templatePath = __DIR__ . '/../templates/maintenance_dry_template_2.xlsx';
             } else {
-                // For 3 or more transformers, use the 3-transformer template
                 $templatePath = __DIR__ . '/../templates/maintenance_dry_template_3.xlsx';
             }
         } else {
-            // Use oil type templates (original templates)
             if ($totalTransformers == 1) {
                 $templatePath = __DIR__ . '/../templates/maintenance_template_1.xlsx';
             } elseif ($totalTransformers == 2) {
                 $templatePath = __DIR__ . '/../templates/maintenance_template _2.xlsx';
             } else {
-                // For 3 or more transformers, use the 3-transformer template
                 $templatePath = __DIR__ . '/../templates/maintenance_template_3.xlsx';
             }
         }
@@ -911,40 +914,45 @@ class TransformerMaintenanceController extends BaseController {
         $sheet->setCellValue('C6', date('d/m/Y', strtotime($maintenance['maintenance_date'])));
         $sheet->setCellValue('H6', date('d/m/Y', strtotime($maintenance['next_maintenance_date'])));
         
+        // Clarify oil-only checklist items when a site has both oil and dry transformers
+        if ($isMixedType) {
+            foreach ([8, 9, 11, 12, 13, 18] as $oilChecklistRow) {
+                $currentCheck = trim((string)$sheet->getCell('D' . $oilChecklistRow)->getValue());
+                if ($currentCheck !== '') {
+                    $sheet->setCellValue('D' . $oilChecklistRow, $currentCheck . ' (Μ/Σ ΕΛΑΙΟΥ)');
+                }
+            }
+        }
+        
         // Define the base rows for each transformer in the templates
         // These are the starting rows where each transformer section begins
         $transformerBaseRows = [];
         
-        // Different positioning for dry type vs oil type templates
-        if ($hasDryType) {
-            // Dry type templates - specific positioning as per template requirements
+        if ($allDryType) {
+            // Exact row offsets for maintenance_dry_template_{1,2,3}.xlsx
             if ($totalTransformers == 1) {
-                $transformerBaseRows = [39]; // Single transformer starts at row 39
+                $transformerBaseRows = [39]; // Header row 41
             } elseif ($totalTransformers == 2) {
-                $transformerBaseRows = [39, 69]; // First at 39, second at 69
+                $transformerBaseRows = [39, 70]; // Header rows 41, 72
             } elseif ($totalTransformers == 3) {
-                $transformerBaseRows = [39, 69, 100]; // First at 39, second at 69, third at 100
+                $transformerBaseRows = [39, 69, 100]; // Header rows 41, 71, 102
             } else {
-                // For more than 3 transformers, extend the pattern
-                $transformerBaseRows = [39, 69, 100]; // Base pattern
+                $transformerBaseRows = [39, 69, 100];
                 for ($i = 3; $i < $totalTransformers; $i++) {
-                    // Continue pattern with approximately 31 row spacing
                     $transformerBaseRows[] = 100 + (31 * ($i - 2));
                 }
             }
         } else {
-            // Oil type templates (original positioning)
+            // Exact row offsets for maintenance_template_{1,2,3}.xlsx (all-oil or mixed)
             if ($totalTransformers == 1) {
-                $transformerBaseRows = [39]; // Single transformer starts at row 39
+                $transformerBaseRows = [39]; // Header row 41
             } elseif ($totalTransformers == 2) {
-                $transformerBaseRows = [39, 81]; // First at 39, second at 81
+                $transformerBaseRows = [39, 81]; // Header rows 41, 83
             } elseif ($totalTransformers == 3) {
-                $transformerBaseRows = [39, 81, 122]; // First at 39, second at 81, third at 122
+                $transformerBaseRows = [39, 81, 122]; // Header rows 41, 83, 124
             } else {
-                // For more than 3 transformers, calculate positioning dynamically
-                $transformerBaseRows = [39]; // First always at 39
+                $transformerBaseRows = [39];
                 for ($i = 1; $i < $totalTransformers; $i++) {
-                    // Pattern: 39, 81, 122, 164, 206... (39 + 42*i - i for i>=1)
                     $transformerBaseRows[] = 39 + (41 * $i) + $i;
                 }
             }
@@ -954,23 +962,15 @@ class TransformerMaintenanceController extends BaseController {
         foreach ($transformers as $index => $transformer) {
             // Get the base row for this transformer
             $baseRow = $transformerBaseRows[$index];
+            $type = $transformer['type'] ?? 'oil';
             
-            // Πεδίο 7: Ισχύς Μ/Σ - Replace "Πεδίο 7" with actual power
-            $currentValue = $sheet->getCell('A' . ($baseRow + 2))->getValue();
-            if ($currentValue) {
-                $sheet->setCellValue('A' . ($baseRow + 2), str_replace('"Πεδίο 7"', $transformer['power'], $currentValue));
-            }
-            
-            // Find and replace "XXX" with actual transformer power
-            // Template has: ΜΕΤΡΗΣΕΙΣ Μ/Σ "XXX" ΚVA
-            for ($r = $baseRow; $r <= $baseRow + 40; $r++) {
-                foreach (range('A', 'K') as $col) {
-                    $cellValue = $sheet->getCell($col . $r)->getValue();
-                    if ($cellValue && is_string($cellValue) && strpos($cellValue, 'XXX') !== false) {
-                        $newValue = str_replace('XXX', $transformer['power'], $cellValue);
-                        $sheet->setCellValue($col . $r, $newValue);
-                    }
-                }
+            // Πεδίο 7 / XXX: Ισχύς Μ/Σ - replace strictly on this transformer's header row (baseRow + 2)
+            // so it never bleeds into the next transformer's header row
+            $headerRow = $baseRow + 2;
+            $currentValue = $sheet->getCell('A' . $headerRow)->getValue();
+            if ($currentValue && is_string($currentValue)) {
+                $newHeader = str_replace(['"Πεδίο 7"', 'XXX'], $transformer['power'], $currentValue);
+                $sheet->setCellValue('A' . $headerRow, $newHeader);
             }
             
             // Πεδίο 8: Μετρήσεις Μόνωσης
@@ -994,26 +994,45 @@ class TransformerMaintenanceController extends BaseController {
             // Πεδίο 10: Μέτρηση Γείωσης
             $sheet->setCellValue('B' . ($baseRow + 17), $transformer['grounding']);
             
-            // Πεδίο 11-15: Διηλεκτρική Αντοχή Λαδιού
-            $sheet->setCellValue('A' . ($baseRow + 27), $transformer['oil_v1'] ?? '');
-            $sheet->setCellValue('B' . ($baseRow + 27), $transformer['oil_v2'] ?? '');
-            $sheet->setCellValue('D' . ($baseRow + 27), $transformer['oil_v3'] ?? '');
-            $sheet->setCellValue('F' . ($baseRow + 27), $transformer['oil_v4'] ?? '');
-            $sheet->setCellValue('H' . ($baseRow + 27), $transformer['oil_v5'] ?? '');
+            // Πεδίο 11-15: Διηλεκτρική Αντοχή Λαδιού (per transformer type)
+            $oilRow = $baseRow + 27;
+            if ($type === 'dry') {
+                // On all-dry templates A:I is already merged with "ΞΗΡΟΥ ΤΥΠΟΥ" - leave it intact.
+                // On mixed (oil) templates, convert this specific transformer's oil row to "ΞΗΡΟΥ ΤΥΠΟΥ".
+                if (!$allDryType) {
+                    foreach (["B{$oilRow}:C{$oilRow}", "D{$oilRow}:E{$oilRow}", "F{$oilRow}:G{$oilRow}", "H{$oilRow}:I{$oilRow}"] as $range) {
+                        if (isset($sheet->getMergeCells()[$range])) {
+                            $sheet->unmergeCells($range);
+                        }
+                    }
+                    $fullRange = "A{$oilRow}:I{$oilRow}";
+                    if (!isset($sheet->getMergeCells()[$fullRange])) {
+                        $sheet->mergeCells($fullRange);
+                    }
+                    $sheet->setCellValue('A' . $oilRow, 'ΞΗΡΟΥ ΤΥΠΟΥ');
+                    $sheet->getStyle('A' . $oilRow)->getAlignment()->setHorizontal(Alignment::HORIZONTAL_CENTER);
+                }
+            } else {
+                $sheet->setCellValue('A' . $oilRow, $transformer['oil_v1'] ?? '');
+                $sheet->setCellValue('B' . $oilRow, $transformer['oil_v2'] ?? '');
+                $sheet->setCellValue('D' . $oilRow, $transformer['oil_v3'] ?? '');
+                $sheet->setCellValue('F' . $oilRow, $transformer['oil_v4'] ?? '');
+                $sheet->setCellValue('H' . $oilRow, $transformer['oil_v5'] ?? '');
+            }
         }
         
         // Calculate search area based on template type and number of transformers
-        if ($hasDryType) {
+        if ($allDryType) {
             // Dry type templates positioning
             if ($totalTransformers == 1) {
                 $searchStartRow = 75; // After single transformer section
             } elseif ($totalTransformers == 2) {
-                $searchStartRow = 105; // After 2nd transformer at row 69
+                $searchStartRow = 105; // After 2nd transformer at row 70 (Πεδίο 16 at row 109)
             } else {
-                $searchStartRow = 135; // After 3rd transformer at row 100
+                $searchStartRow = 135; // After 3rd transformer at row 100 (Πεδίο 16 at row 146)
             }
         } else {
-            // Oil type templates positioning (original)
+            // Oil type templates positioning (all-oil or mixed)
             $searchStartRow = ($totalTransformers == 1) ? 85 : 
                              (($totalTransformers == 2) ? 120 : 160);
         }
@@ -1100,6 +1119,11 @@ class TransformerMaintenanceController extends BaseController {
                     $sheet->getRowDimension($currentRow)->setRowHeight(20);
                     $currentRow++;
                 }
+            }
+            
+            // Replace placeholder when there are no materials and no observations
+            if (empty($allMaterials) && empty($allObservations)) {
+                $sheet->setCellValue($pedio16Col . $pedio16Row, 'Καμία παρατήρηση');
             }
         } else {
             error_log("WARNING: Could not find 'Πεδίο 16' placeholder in template");
