@@ -93,6 +93,64 @@ class OutageRequestController extends BaseController {
         $this->redirect('/outage-requests');
     }
 
+    /** Create a new outage request copied from an existing one with new dates/times/comments/reason. */
+    public function copy(int $id): void {
+        $this->requireCsrf();
+        $source = $this->findOrRedirect($id);
+
+        $data = [];
+        foreach (['date_from', 'time_from', 'date_to', 'time_to', 'comments', 'reason'] as $field) {
+            $value = $_POST[$field] ?? '';
+            $data[$field] = is_string($value) ? $this->sanitize($value) : '';
+        }
+        if (empty($_POST['multi_day'])) {
+            $data['date_to'] = $data['date_from'];
+        }
+
+        $errors = [];
+        if ($data['reason'] === '') {
+            $errors['required'] = 'Συμπληρώστε την αιτιολογία.';
+        }
+        foreach (['date_from', 'date_to'] as $field) {
+            $date = DateTime::createFromFormat('!Y-m-d', $data[$field]);
+            if (!$date || $date->format('Y-m-d') !== $data[$field]) {
+                $errors['date'] = 'Μη έγκυρη ημερομηνία.';
+            }
+        }
+        foreach (['time_from', 'time_to'] as $field) {
+            if (!preg_match('/^([01]\d|2[0-3]):[0-5]\d(:[0-5]\d)?$/', $data[$field])) {
+                $errors['time'] = 'Μη έγκυρη ώρα.';
+            }
+        }
+        if (!isset($errors['date']) && !isset($errors['time'])
+            && strtotime("{$data['date_to']} {$data['time_to']}") <= strtotime("{$data['date_from']} {$data['time_from']}")) {
+            $errors['range'] = 'Η λήξη της διακοπής πρέπει να είναι μετά την έναρξη.';
+        }
+
+        if ($errors) {
+            $_SESSION['error'] = implode(' ', array_values($errors));
+            $this->redirect('/outage-requests');
+        }
+
+        $newId = (int)$this->requests->create([
+            'business_name'    => $source['business_name'],
+            'business_address' => $source['business_address'],
+            'supply_number'    => $source['supply_number'],
+            'request_date'     => date('Y-m-d'),
+            'date_from'        => $data['date_from'],
+            'time_from'        => $data['time_from'],
+            'date_to'          => $data['date_to'],
+            'time_to'          => $data['time_to'],
+            'comments'         => $data['comments'],
+            'reason'           => $data['reason'],
+            'recipient_email'  => $source['recipient_email'],
+            'created_by'       => $_SESSION['user_id'],
+        ]);
+
+        $_SESSION['success'] = 'Η νέα αίτηση διακοπής δημιουργήθηκε από αντιγραφή.';
+        $this->redirect('/outage-requests/edit/' . $newId);
+    }
+
     /** Upload the stamp/signature image. Kept outside git and not web-accessible. */
     public function uploadStamp(): void {
         $this->requireCsrf();

@@ -1,5 +1,11 @@
 # HandyCRM - Change Log
 
+## [1.8.79] - 2026-12-28
+### Added
+- **Αντιγραφή Αίτησης Διακοπής** ([OutageRequestController.php](controllers/OutageRequestController.php), [index.php](views/outage_requests/index.php), [index.php](index.php)):
+  - Προστέθηκε κουμπί αντιγραφής (`fa-copy`) στις ενέργειες κάθε αίτησης διακοπής στη λίστα `/outage-requests`.
+  - Ανοίγει modal για επιλογή νέων ημερομηνιών/ωρών διακοπής, σχολίων και αιτιολογίας (προσυμπληρωμένης με «λόγω ετήσιας συντήρησης υποσταθμού μέσης τάσης») και δημιουργεί νέα αίτηση διακοπής.
+
 ## [1.8.78] - 2026-12-22
 ### Improved
 - **Νέος σχεδιασμός της Αναφοράς Έργου PDF** ([ProjectReportPdf.php](classes/ProjectReportPdf.php), [ProjectReportController.php](controllers/ProjectReportController.php)):

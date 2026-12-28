@@ -593,6 +593,8 @@ if ($currentRoute === '/' || $currentRoute === '/dashboard') {
         $controller->save((int)$matches[1]);
     } elseif (preg_match('#^/outage-requests/pdf/(\d+)$#', $currentRoute, $matches)) {
         $controller->pdf((int)$matches[1]);
+    } elseif (preg_match('#^/outage-requests/copy/(\d+)$#', $currentRoute, $matches) && $isPost) {
+        $controller->copy((int)$matches[1]);
     } elseif (preg_match('#^/outage-requests/delete/(\d+)$#', $currentRoute, $matches) && $isPost) {
         $controller->delete((int)$matches[1]);
     } else {
