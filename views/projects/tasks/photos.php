@@ -121,6 +121,12 @@ require_once 'views/includes/header.php';
     opacity: 1;
 }
 
+@media (hover: none), (max-width: 768px) {
+    .photo-actions {
+        opacity: 1;
+    }
+}
+
 .photo-action-btn {
     width: 32px;
     height: 32px;
@@ -477,15 +483,26 @@ function displaySelectedFiles() {
         reader.onload = (e) => {
             const col = document.createElement('div');
             col.className = 'col-md-3 col-sm-6';
-            col.innerHTML = `
-                <div class="card">
-                    <img src="${e.target.result}" class="card-img-top" style="height: 150px; object-fit: cover;">
-                    <div class="card-body p-2">
-                        <small class="text-muted d-block text-truncate">${file.name}</small>
-                        <small class="text-muted">${(file.size / 1024 / 1024).toFixed(2)} MB</small>
-                    </div>
-                </div>
-            `;
+            const card = document.createElement('div');
+            card.className = 'card';
+            const img = document.createElement('img');
+            img.src = e.target.result;
+            img.className = 'card-img-top';
+            img.style.height = '150px';
+            img.style.objectFit = 'cover';
+            const body = document.createElement('div');
+            body.className = 'card-body p-2';
+            const nameEl = document.createElement('small');
+            nameEl.className = 'text-muted d-block text-truncate';
+            nameEl.textContent = file.name;
+            const sizeEl = document.createElement('small');
+            sizeEl.className = 'text-muted';
+            sizeEl.textContent = (file.size / 1024 / 1024).toFixed(2) + ' MB';
+            body.appendChild(nameEl);
+            body.appendChild(sizeEl);
+            card.appendChild(img);
+            card.appendChild(body);
+            col.appendChild(card);
             thumbnailsContainer.appendChild(col);
         };
         reader.readAsDataURL(file);

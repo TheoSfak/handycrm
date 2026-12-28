@@ -82,18 +82,18 @@
                     <div class="mb-3">
                         <label for="category" class="form-label"><?= __('projects.category') ?> <span class="text-danger">*</span></label>
                         <select class="form-select" id="category" name="category" required>
-                            <option value="electrical" <?= ($project['category'] === 'electrical') ? 'selected' : '' ?>>
-                                <?= __('projects.electrical') ?>
-                            </option>
-                            <option value="plumbing" <?= ($project['category'] === 'plumbing') ? 'selected' : '' ?>>
-                                <?= __('projects.plumbing') ?>
-                            </option>
-                            <option value="maintenance" <?= ($project['category'] === 'maintenance') ? 'selected' : '' ?>>
-                                <?= __('projects.maintenance') ?>
-                            </option>
-                            <option value="emergency" <?= ($project['category'] === 'emergency') ? 'selected' : '' ?>>
-                                <?= __('projects.emergency') ?>
-                            </option>
+                            <?php if (!empty($categories) && is_array($categories)): ?>
+                                <?php foreach ($categories as $key => $label): ?>
+                                    <option value="<?= htmlspecialchars($key, ENT_QUOTES, 'UTF-8') ?>" <?= ($project['category'] === $key) ? 'selected' : '' ?>>
+                                        <?= htmlspecialchars($label, ENT_QUOTES, 'UTF-8') ?>
+                                    </option>
+                                <?php endforeach; ?>
+                            <?php else: ?>
+                                <option value="electrical" <?= ($project['category'] === 'electrical') ? 'selected' : '' ?>><?= __('projects.electrical') ?></option>
+                                <option value="plumbing" <?= ($project['category'] === 'plumbing') ? 'selected' : '' ?>><?= __('projects.plumbing') ?></option>
+                                <option value="maintenance" <?= ($project['category'] === 'maintenance') ? 'selected' : '' ?>><?= __('projects.maintenance') ?></option>
+                                <option value="emergency" <?= ($project['category'] === 'emergency') ? 'selected' : '' ?>><?= __('projects.emergency') ?></option>
+                            <?php endif; ?>
                         </select>
                     </div>
                 </div>

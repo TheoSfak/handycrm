@@ -83,7 +83,8 @@ if (!isset($isTabView)) {
             <button type="button" class="btn btn-warning fw-semibold flex-fill flex-md-grow-0" onclick="openDeliveryNoteScannerModal()">
                 <i class="fas fa-camera me-1"></i>Σάρωση Δελτίου Αποστολής
             </button>
-            <a href="<?= BASE_URL ?>/projects/<?= $project['id'] ?>/tasks/export-csv" class="btn btn-success flex-fill flex-md-grow-0">
+            <?php $exportQs = !empty($_SERVER['QUERY_STRING']) ? '?' . htmlspecialchars($_SERVER['QUERY_STRING'], ENT_QUOTES, 'UTF-8') : ''; ?>
+            <a href="<?= BASE_URL ?>/projects/<?= $project['id'] ?>/tasks/export-csv<?= $exportQs ?>" class="btn btn-success flex-fill flex-md-grow-0">
                 <i class="fas fa-file-csv me-1"></i>Export CSV
             </a>
             <a href="<?= BASE_URL ?>/projects/<?= $project['id'] ?>/tasks/add" class="btn btn-primary flex-fill flex-md-grow-0">
@@ -98,12 +99,13 @@ if (!isset($isTabView)) {
             <form method="GET" action="<?= BASE_URL ?>/projects/<?= $project['id'] ?>/tasks" class="row g-3">
                 <div class="col-md-3">
                     <label class="form-label small">Τύπος Εργασίας</label>
-                    <select name="type" class="form-select form-select-sm">
+                    <?php $activeTaskType = $_GET['task_type'] ?? ($_GET['type'] ?? ''); ?>
+                    <select name="task_type" class="form-select form-select-sm">
                         <option value="">Όλες</option>
-                        <option value="single_day" <?= (isset($_GET['type']) && $_GET['type'] === 'single_day') ? 'selected' : '' ?>>
+                        <option value="single_day" <?= $activeTaskType === 'single_day' ? 'selected' : '' ?>>
                             Μονοήμερες
                         </option>
-                        <option value="date_range" <?= (isset($_GET['type']) && $_GET['type'] === 'date_range') ? 'selected' : '' ?>>
+                        <option value="date_range" <?= $activeTaskType === 'date_range' ? 'selected' : '' ?>>
                             Εύρος Ημερομηνιών
                         </option>
                     </select>
@@ -111,12 +113,12 @@ if (!isset($isTabView)) {
                 <div class="col-md-3">
                     <label class="form-label small">Από Ημερομηνία</label>
                     <input type="date" name="date_from" class="form-control form-control-sm" 
-                           value="<?= $_GET['date_from'] ?? '' ?>">
+                           value="<?= htmlspecialchars($_GET['date_from'] ?? '', ENT_QUOTES, 'UTF-8') ?>">
                 </div>
                 <div class="col-md-3">
                     <label class="form-label small">Έως Ημερομηνία</label>
                     <input type="date" name="date_to" class="form-control form-control-sm" 
-                           value="<?= $_GET['date_to'] ?? '' ?>">
+                           value="<?= htmlspecialchars($_GET['date_to'] ?? '', ENT_QUOTES, 'UTF-8') ?>">
                 </div>
                 <div class="col-md-3">
                     <label class="form-label small">Ταξινόμηση</label>

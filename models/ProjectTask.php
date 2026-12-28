@@ -33,8 +33,10 @@ class ProjectTask extends BaseModel {
             $params[] = $filters['task_type'];
         }
         
-        // Filter by date range
-        if (!empty($filters['date_from']) && !empty($filters['date_to'])) {
+        // Filter by date range (supports both bounds or single bound)
+        $hasFrom = !empty($filters['date_from']);
+        $hasTo = !empty($filters['date_to']);
+        if ($hasFrom && $hasTo) {
             $sql .= " AND (
                 (task_type = 'single_day' AND task_date BETWEEN ? AND ?)
                 OR
@@ -52,6 +54,14 @@ class ProjectTask extends BaseModel {
             $params[] = $filters['date_to'];
             $params[] = $filters['date_from'];
             $params[] = $filters['date_to'];
+        } elseif ($hasFrom) {
+            $sql .= " AND ((task_type = 'single_day' AND task_date >= ?) OR (task_type = 'date_range' AND date_to >= ?))";
+            $params[] = $filters['date_from'];
+            $params[] = $filters['date_from'];
+        } elseif ($hasTo) {
+            $sql .= " AND ((task_type = 'single_day' AND task_date <= ?) OR (task_type = 'date_range' AND date_from <= ?))";
+            $params[] = $filters['date_to'];
+            $params[] = $filters['date_to'];
         }
         
         // Search in description
@@ -62,12 +72,26 @@ class ProjectTask extends BaseModel {
             $params[] = $searchTerm;
         }
         
-        // Order by date (most recent first)
-        $sql .= " ORDER BY 
-                    CASE 
-                        WHEN task_type = 'single_day' THEN task_date 
-                        ELSE date_to 
-                    END DESC";
+        // Whitelisted sorting
+        $sort = $filters['sort'] ?? 'date_desc';
+        switch ($sort) {
+            case 'date_asc':
+            case 'oldest':
+                $orderBy = "CASE WHEN task_type = 'single_day' THEN task_date ELSE date_to END ASC";
+                break;
+            case 'cost_desc':
+                $orderBy = "daily_total DESC";
+                break;
+            case 'cost_asc':
+                $orderBy = "daily_total ASC";
+                break;
+            case 'date_desc':
+            case 'newest':
+            default:
+                $orderBy = "CASE WHEN task_type = 'single_day' THEN task_date ELSE date_to END DESC";
+                break;
+        }
+        $sql .= " ORDER BY {$orderBy}";
         
         return $this->query($sql, $params);
     }

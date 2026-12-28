@@ -159,7 +159,7 @@ class ProjectReportController extends BaseController {
                    GROUP_CONCAT(DISTINCT $resolvedNameExpr ORDER BY $resolvedNameExpr SEPARATOR '||') as tech_names,
                    COALESCE(SUM(tl.hours_worked), 0) as task_total_hours
             FROM project_tasks pt
-            LEFT JOIN task_labor tl ON tl.task_id = pt.id
+            LEFT JOIN task_labor tl ON tl.task_id = pt.id AND tl.deleted_at IS NULL
             LEFT JOIN users u ON tl.technician_id = u.id
             WHERE pt.project_id = ? AND pt.deleted_at IS NULL
         ";
@@ -174,6 +174,20 @@ class ProjectReportController extends BaseController {
             $params[] = $toDate;
             $params[] = $toDate;
             $params[] = $fromDate;
+        } elseif ($fromDate) {
+            $sql .= " AND (
+                (pt.task_type = 'single_day' AND pt.task_date >= ?)
+                OR (pt.task_type = 'date_range' AND pt.date_to >= ?)
+            )";
+            $params[] = $fromDate;
+            $params[] = $fromDate;
+        } elseif ($toDate) {
+            $sql .= " AND (
+                (pt.task_type = 'single_day' AND pt.task_date <= ?)
+                OR (pt.task_type = 'date_range' AND pt.date_from <= ?)
+            )";
+            $params[] = $toDate;
+            $params[] = $toDate;
         }
 
         if ($taskIds !== null) {
@@ -249,6 +263,20 @@ class ProjectReportController extends BaseController {
             $params[] = $toDate;
             $params[] = $toDate;
             $params[] = $fromDate;
+        } elseif ($fromDate) {
+            $sql .= " AND (
+                (pt.task_type = 'single_day' AND pt.task_date >= ?)
+                OR (pt.task_type = 'date_range' AND pt.date_to >= ?)
+            )";
+            $params[] = $fromDate;
+            $params[] = $fromDate;
+        } elseif ($toDate) {
+            $sql .= " AND (
+                (pt.task_type = 'single_day' AND pt.task_date <= ?)
+                OR (pt.task_type = 'date_range' AND pt.date_from <= ?)
+            )";
+            $params[] = $toDate;
+            $params[] = $toDate;
         }
 
         if ($taskIds !== null) {
@@ -329,7 +357,7 @@ class ProjectReportController extends BaseController {
             FROM task_labor tl
             LEFT JOIN project_tasks pt ON tl.task_id = pt.id
             LEFT JOIN users u ON $userIdField = u.id
-            WHERE pt.project_id = ? AND pt.deleted_at IS NULL
+            WHERE pt.project_id = ? AND pt.deleted_at IS NULL AND tl.deleted_at IS NULL
         ";
         $params = [$projectId];
 
@@ -342,6 +370,20 @@ class ProjectReportController extends BaseController {
             $params[] = $toDate;
             $params[] = $toDate;
             $params[] = $fromDate;
+        } elseif ($fromDate) {
+            $sql .= " AND (
+                (pt.task_type = 'single_day' AND pt.task_date >= ?)
+                OR (pt.task_type = 'date_range' AND pt.date_to >= ?)
+            )";
+            $params[] = $fromDate;
+            $params[] = $fromDate;
+        } elseif ($toDate) {
+            $sql .= " AND (
+                (pt.task_type = 'single_day' AND pt.task_date <= ?)
+                OR (pt.task_type = 'date_range' AND pt.date_from <= ?)
+            )";
+            $params[] = $toDate;
+            $params[] = $toDate;
         }
 
         if ($taskIds !== null) {

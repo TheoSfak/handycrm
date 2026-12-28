@@ -43,20 +43,10 @@ class PhotoService {
             return false;
         }
 
-        // Calculate aspect ratio
-        $ratio = min($maxWidth / $origWidth, $maxHeight / $origHeight);
-
-        if ($ratio >= 1) {
-            $newWidth = $origWidth;
-            $newHeight = $origHeight;
-        } else {
-            $newWidth = (int)round($origWidth * $ratio);
-            $newHeight = (int)round($origHeight * $ratio);
+        // Guard against excessively large images / decompression bombs
+        if ($origWidth * $origHeight > 40000000) {
+            return false;
         }
-
-        // Ensure minimum 1px dimension
-        $newWidth = max(1, $newWidth);
-        $newHeight = max(1, $newHeight);
 
         // Load image resource
         $sourceImage = null;
@@ -83,6 +73,41 @@ class PhotoService {
             return false;
         }
 
+        // Auto-rotate JPEGs based on EXIF orientation (fixes sideways mobile photos)
+        if ($imageType === IMAGETYPE_JPEG && function_exists('exif_read_data')) {
+            $exif = @exif_read_data($sourcePath);
+            $orientation = (int)($exif['Orientation'] ?? 1);
+            $rotated = null;
+            if ($orientation === 3) {
+                $rotated = @imagerotate($sourceImage, 180, 0);
+            } elseif ($orientation === 6) {
+                $rotated = @imagerotate($sourceImage, -90, 0);
+            } elseif ($orientation === 8) {
+                $rotated = @imagerotate($sourceImage, 90, 0);
+            }
+            if ($rotated) {
+                imagedestroy($sourceImage);
+                $sourceImage = $rotated;
+                $origWidth = imagesx($sourceImage);
+                $origHeight = imagesy($sourceImage);
+            }
+        }
+
+        // Calculate aspect ratio after potential EXIF rotation
+        $ratio = min($maxWidth / $origWidth, $maxHeight / $origHeight);
+
+        if ($ratio >= 1) {
+            $newWidth = $origWidth;
+            $newHeight = $origHeight;
+        } else {
+            $newWidth = (int)round($origWidth * $ratio);
+            $newHeight = (int)round($origHeight * $ratio);
+        }
+
+        // Ensure minimum 1px dimension
+        $newWidth = max(1, $newWidth);
+        $newHeight = max(1, $newHeight);
+
         $newImage = imagecreatetruecolor($newWidth, $newHeight);
         if (!$newImage) {
             imagedestroy($sourceImage);
@@ -94,6 +119,10 @@ class PhotoService {
             imagesavealpha($newImage, true);
             $transparent = imagecolorallocatealpha($newImage, 255, 255, 255, 127);
             imagefilledrectangle($newImage, 0, 0, $newWidth, $newHeight, $transparent);
+        } else {
+            // Fill white background so transparent PNG/WebP don't turn black on JPEG export
+            $white = imagecolorallocate($newImage, 255, 255, 255);
+            imagefilledrectangle($newImage, 0, 0, $newWidth, $newHeight, $white);
         }
 
         imagecopyresampled($newImage, $sourceImage, 0, 0, 0, 0, $newWidth, $newHeight, $origWidth, $origHeight);
@@ -106,14 +135,18 @@ class PhotoService {
 
         $result = false;
         if ($keepTransparency) {
-            $result = imagepng($newImage, $destinationPath, 9);
+            $result = @imagepng($newImage, $destinationPath, 9);
         } else {
-            $result = imagejpeg($newImage, $destinationPath, $quality);
+            $result = @imagejpeg($newImage, $destinationPath, $quality);
         }
 
         imagedestroy($sourceImage);
         imagedestroy($newImage);
 
-        return $result;
+        if (!$result && is_file($destinationPath)) {
+            @unlink($destinationPath);
+        }
+
+        return (bool)$result;
     }
 }

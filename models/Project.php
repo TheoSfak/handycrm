@@ -136,7 +136,7 @@ class Project extends BaseModel {
                            COALESCE((SELECT SUM(tl.subtotal) 
                                      FROM task_labor tl 
                                      JOIN project_tasks pt ON tl.task_id = pt.id 
-                                     WHERE pt.project_id = p.id AND pt.deleted_at IS NULL), 0) as calculated_total_cost
+                                     WHERE pt.project_id = p.id AND pt.deleted_at IS NULL AND tl.deleted_at IS NULL), 0) as calculated_total_cost
                     FROM {$this->table} p 
                     JOIN customers c ON p.customer_id = c.id 
                     JOIN users t ON p.assigned_technician = t.id 
@@ -197,14 +197,23 @@ class Project extends BaseModel {
                 LEFT JOIN customers c ON p.customer_id = c.id 
                 LEFT JOIN users t ON p.assigned_technician = t.id
                 LEFT JOIN (
-                    SELECT 
+                    SELECT
                         pt.project_id,
-                        SUM(tl.subtotal) as labor_cost,
-                        SUM(tm.subtotal) as materials_cost,
-                        SUM(COALESCE(tl.subtotal, 0) + COALESCE(tm.subtotal, 0)) as total_cost
+                        SUM(COALESCE(tl_agg.labor_sum, 0)) as labor_cost,
+                        SUM(COALESCE(tm_agg.materials_sum, 0)) as materials_cost,
+                        SUM(COALESCE(tl_agg.labor_sum, 0) + COALESCE(tm_agg.materials_sum, 0)) as total_cost
                     FROM project_tasks pt
-                    LEFT JOIN task_labor tl ON pt.id = tl.task_id
-                    LEFT JOIN task_materials tm ON pt.id = tm.task_id
+                    LEFT JOIN (
+                        SELECT task_id, SUM(subtotal) as labor_sum
+                        FROM task_labor
+                        WHERE deleted_at IS NULL
+                        GROUP BY task_id
+                    ) tl_agg ON pt.id = tl_agg.task_id
+                    LEFT JOIN (
+                        SELECT task_id, SUM(subtotal) as materials_sum
+                        FROM task_materials
+                        GROUP BY task_id
+                    ) tm_agg ON pt.id = tm_agg.task_id
                     WHERE pt.deleted_at IS NULL
                     GROUP BY pt.project_id
                 ) costs ON p.id = costs.project_id

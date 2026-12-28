@@ -1,5 +1,13 @@
 # HandyCRM - Change Log
 
+## [1.8.84] - 2026-12-28
+### Fixed
+- **Projects module — πλήρης έλεγχος & διορθώσεις (4 batches)**:
+  - **Δεδομένα & Ασφάλεια:** διόρθωση Cartesian-product πολλαπλασιασμού κόστους (`Project::getAll()`, `ProjectController::updateStatus()`), `deleted_at IS NULL` σε φωτογραφίες/μεροκάματα/αναφορές, `csrf_token` στις κρυφές φόρμες του `views/projects/tasks/view.php`, IDOR protection σε `deletePhoto`/`updatePhotoDetails` με `realpath()` containment & DB-delete-first, και XSS fixes σε φίλτρα ημερομηνιών και upload preview.
+  - **Εργασίες, Μεροκάματα & Φίλτρα:** ευθυγράμμιση `task_type` & whitelisted `sort` (`daily_total`), διατήρηση query string στο Export CSV, single-bound φίλτρα ημερομηνιών, υποστήριξη `00:00` βαρδιών, `max(0, ...)` validation, `hours.toFixed(2)`, `unit_price = 0.0` στα Δελτία Αποστολής, αποφυγή μηδενισμού `material_cost`/`labor_cost` στο edit έργου και δυναμικές κατηγορίες στο `views/projects/edit.php`.
+  - **Φωτογραφίες & Mobile UX:** EXIF auto-rotation, όριο 40MP, λευκό φόντο σε μετατροπή PNG→JPEG, `is_uploaded_file()` + `finfo` + `IMAGETYPE_*`, καθαρισμός ορφανών αρχείων στον Κάδο, χειρισμός `post_max_size` & per-file upload errors, και ορατά κουμπιά ενεργειών σε κινητά.
+  - **PDF & CSV:** προστασία από CSV formula injection, δυναμικό ΦΠΑ στο `ProjectReportPdf`, single-bound φίλτρα ημερομηνιών στο `ProjectReportController` και αφαίρεση UTF-8 BOM στο `importCsv()`.
+
 ## [1.8.83] - 2026-12-28
 ### Changed
 - **Συντηρήσεις Υ/Σ, PDF ακριβώς όπως το Excel** ([TransformerMaintenancePdf.php](classes/TransformerMaintenancePdf.php), [TransformerMaintenanceController.php](controllers/TransformerMaintenanceController.php)):

@@ -484,7 +484,7 @@ function calculateHoursFromTime(index) {
     const diffMinutes = toMinutes - fromMinutes;
     const hours = diffMinutes / 60;
     
-    row.querySelector('.labor-hours').value = hours.toFixed(1);
+    row.querySelector('.labor-hours').value = hours.toFixed(2);
     calculateLaborSubtotal(index);
 }
 

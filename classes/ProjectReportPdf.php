@@ -305,10 +305,12 @@ class ProjectReportPdf extends TCPDF {
         }
 
         if ($d['projectTotal'] !== null && $d['projectTotal'] > 0) {
+            $vatRate = (float)($d['vatRate'] ?? $d['settings']['default_vat_rate'] ?? 24);
+            $vatLabel = rtrim(rtrim(number_format($vatRate, 2, ',', ''), '0'), ',');
             $this->boxes([[
                 'label' => 'ΣΥΝΟΛΟ ΕΡΓΟΥ (ΧΩΡΙΣ ΦΠΑ)',
                 'value' => self::money($d['projectTotal']),
-                'sub'   => 'Με ΦΠΑ 24%: ' . self::money($d['projectTotal'] * 1.24),
+                'sub'   => 'Με ΦΠΑ ' . $vatLabel . '%: ' . self::money($d['projectTotal'] * (1 + $vatRate / 100)),
                 'dark'  => true,
             ]]);
         }

@@ -48,10 +48,24 @@ class CsvExportService {
         }
 
         foreach ($rows as $row) {
-            fputcsv($output, (array)$row, $delimiter, $enclosure);
+            $safeRow = array_map([self::class, 'sanitizeCell'], (array)$row);
+            fputcsv($output, $safeRow, $delimiter, $enclosure);
         }
 
         fclose($output);
         exit;
+    }
+
+    /**
+     * Neutralize spreadsheet formula injection in CSV string cells
+     *
+     * @param mixed $value
+     * @return mixed
+     */
+    private static function sanitizeCell($value) {
+        if (is_string($value) && $value !== '' && in_array($value[0], ['=', '+', '-', '@', "\t", "\r"], true)) {
+            return "'" . $value;
+        }
+        return $value;
     }
 }

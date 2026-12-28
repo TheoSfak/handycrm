@@ -615,12 +615,12 @@
                         <div class="col-md-5">
                             <label for="materials_date_from" class="form-label">Από Ημερομηνία</label>
                             <input type="date" class="form-control" id="materials_date_from" name="materials_date_from" 
-                                   value="<?= $_GET['materials_date_from'] ?? '' ?>">
+                                   value="<?= htmlspecialchars($_GET['materials_date_from'] ?? '', ENT_QUOTES, 'UTF-8') ?>">
                         </div>
                         <div class="col-md-5">
                             <label for="materials_date_to" class="form-label">Έως Ημερομηνία</label>
                             <input type="date" class="form-control" id="materials_date_to" name="materials_date_to" 
-                                   value="<?= $_GET['materials_date_to'] ?? '' ?>">
+                                   value="<?= htmlspecialchars($_GET['materials_date_to'] ?? '', ENT_QUOTES, 'UTF-8') ?>">
                         </div>
                         <div class="col-md-2 d-flex align-items-end">
                             <button type="submit" class="btn btn-primary w-100">

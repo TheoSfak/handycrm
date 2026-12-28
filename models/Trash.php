@@ -134,6 +134,26 @@ class Trash {
             return false;
         }
         
+        // Collect task photo files before cascade delete so we don't leave orphans on disk
+        $photoPaths = [];
+        try {
+            if ($type === 'project') {
+                $pStmt = $this->conn->prepare("
+                    SELECT tp.file_path FROM task_photos tp
+                    INNER JOIN project_tasks pt ON tp.task_id = pt.id
+                    WHERE pt.project_id = ?
+                ");
+                $pStmt->execute([$id]);
+                $photoPaths = $pStmt->fetchAll(PDO::FETCH_COLUMN) ?: [];
+            } elseif ($type === 'project_task') {
+                $pStmt = $this->conn->prepare("SELECT file_path FROM task_photos WHERE task_id = ?");
+                $pStmt->execute([$id]);
+                $photoPaths = $pStmt->fetchAll(PDO::FETCH_COLUMN) ?: [];
+            }
+        } catch (Exception $e) {
+            error_log('Trash::permanentDeleteItem photo lookup error: ' . $e->getMessage());
+        }
+        
         // CASCADE PERMANENT DELETE: Αν είναι project, διαγράφουμε πρώτα τις εργασίες και τα labor
         if ($type === 'project') {
             // Διαγραφή task_labor για όλες τις εργασίες του project
@@ -154,6 +174,18 @@ class Trash {
         $stmt = $this->conn->prepare($sql);
         
         if ($stmt->execute([$id])) {
+            // Safely unlink task photo files after DB delete succeeds
+            if (!empty($photoPaths)) {
+                $baseDir = realpath(__DIR__ . '/../uploads/task_photos');
+                if ($baseDir) {
+                    foreach ($photoPaths as $relPath) {
+                        $fullPath = realpath(__DIR__ . '/../' . ltrim((string)$relPath, '/\\'));
+                        if ($fullPath && strpos($fullPath, $baseDir . DIRECTORY_SEPARATOR) === 0 && is_file($fullPath)) {
+                            @unlink($fullPath);
+                        }
+                    }
+                }
+            }
             // Καταγραφή στο log
             $this->logAction($type, $id, $item['name'], 'permanent', $userId, $userName);
             return true;

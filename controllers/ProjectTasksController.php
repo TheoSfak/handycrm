@@ -39,12 +39,13 @@ class ProjectTasksController extends BaseController {
         $this->checkAuth();
         $this->generateCsrfToken();
         
-        // Get filters from query params
+        // Get filters from query params (accept both task_type and legacy type)
         $filters = [
-            'task_type' => $_GET['task_type'] ?? '',
-            'date_from' => $_GET['date_from'] ?? '',
-            'date_to' => $_GET['date_to'] ?? '',
-            'search' => $_GET['search'] ?? ''
+            'task_type' => $_GET['task_type'] ?? ($_GET['type'] ?? ''),
+            'date_from' => !empty($_GET['date_from']) ? ($this->normalizeDateToIso((string)$_GET['date_from']) ?? '') : '',
+            'date_to' => !empty($_GET['date_to']) ? ($this->normalizeDateToIso((string)$_GET['date_to']) ?? '') : '',
+            'search' => $_GET['search'] ?? '',
+            'sort' => $_GET['sort'] ?? 'date_desc'
         ];
         
         // Get tasks with filters
@@ -200,8 +201,8 @@ class ProjectTasksController extends BaseController {
                         'catalog_material_id' => !empty($material['catalog_material_id']) ? intval($material['catalog_material_id']) : null,
                         'unit' => $unit,
                         'unit_type' => $unit,
-                        'unit_price' => floatval($material['unit_price'] ?? 0),
-                        'quantity' => floatval($material['quantity'] ?? 0)
+                        'unit_price' => max(0, floatval($material['unit_price'] ?? 0)),
+                        'quantity' => max(0, floatval($material['quantity'] ?? 0))
                     ];
                 }
             }
@@ -229,14 +230,14 @@ class ProjectTasksController extends BaseController {
                         $norm['technician_name'] = mb_substr(trim((string)$laborItem['custom_technician_name']), 0, 100);
                     }
                     
-                    // Calculate hours if time_from and time_to provided (and not 00:00)
-                    $hoursWorked = $norm['hours_worked'];
-                    if ($norm['time_from'] !== null && $norm['time_to'] !== null 
-                        && $norm['time_from'] !== '00:00' && $norm['time_to'] !== '00:00') {
-                        $hoursWorked = $this->laborModel->calculateHoursFromTime(
+                    // Calculate hours if time_from and time_to are both provided (allow 00:00 shifts)
+                    $hoursWorked = max(0, floatval($norm['hours_worked']));
+                    if ($norm['time_from'] !== null && $norm['time_from'] !== ''
+                        && $norm['time_to'] !== null && $norm['time_to'] !== '') {
+                        $hoursWorked = max(0, floatval($this->laborModel->calculateHoursFromTime(
                             $norm['time_from'], 
                             $norm['time_to']
-                        );
+                        )));
                     }
                     
                     $labor[] = [
@@ -247,7 +248,7 @@ class ProjectTasksController extends BaseController {
                         'hours_worked' => $hoursWorked,
                         'time_from' => $norm['time_from'],
                         'time_to' => $norm['time_to'],
-                        'hourly_rate' => $norm['hourly_rate'],
+                        'hourly_rate' => max(0, floatval($norm['hourly_rate'])),
                         'notes' => $norm['notes'] ?? ''
                     ];
                 }
@@ -793,12 +794,13 @@ class ProjectTasksController extends BaseController {
             return;
         }
         
-        // Get all tasks with filters
+        // Get all tasks with filters (accept both task_type and legacy type)
         $filters = [
-            'type' => $_GET['type'] ?? '',
-            'date_from' => $_GET['date_from'] ?? '',
-            'date_to' => $_GET['date_to'] ?? '',
-            'sort' => $_GET['sort'] ?? 'newest'
+            'task_type' => $_GET['task_type'] ?? ($_GET['type'] ?? ''),
+            'date_from' => !empty($_GET['date_from']) ? ($this->normalizeDateToIso((string)$_GET['date_from']) ?? '') : '',
+            'date_to' => !empty($_GET['date_to']) ? ($this->normalizeDateToIso((string)$_GET['date_to']) ?? '') : '',
+            'search' => $_GET['search'] ?? '',
+            'sort' => $_GET['sort'] ?? 'date_desc'
         ];
         
         $tasks = $this->taskModel->getByProject($projectId, $filters);
@@ -952,6 +954,13 @@ class ProjectTasksController extends BaseController {
             return;
         }
 
+        // Detect silent PHP discard when payload exceeds post_max_size
+        if (empty($_POST) && empty($_FILES) && (int)($_SERVER['CONTENT_LENGTH'] ?? 0) > 0) {
+            $_SESSION['error'] = 'Τα αρχεία είναι πολύ μεγάλα (υπέρβαση ορίου post_max_size). Δοκιμάστε λιγότερες ή μικρότερες φωτογραφίες.';
+            $this->redirect('/projects/' . $projectId . '/tasks/' . $taskId . '/photos');
+            return;
+        }
+
         try {
             $this->validateCsrfToken();
         } catch (Exception $e) {
@@ -979,8 +988,12 @@ class ProjectTasksController extends BaseController {
             return;
         }
         
+        $allowedPhotoTypes = ['before', 'after', 'during', 'issue', 'other'];
         $photoType = $_POST['photo_type'] ?? 'other';
-        $caption = $_POST['caption'] ?? '';
+        if (!in_array($photoType, $allowedPhotoTypes, true)) {
+            $photoType = 'other';
+        }
+        $caption = trim((string)($_POST['caption'] ?? ''));
         $userId = $_SESSION['user_id'];
         
         $uploadedCount = 0;
@@ -989,12 +1002,14 @@ class ProjectTasksController extends BaseController {
         // Handle multiple file upload
         $fileCount = count($_FILES['photos']['name']);
         for ($i = 0; $i < $fileCount; $i++) {
-            if ($_FILES['photos']['error'][$i] === UPLOAD_ERR_OK) {
+            $errCode = $_FILES['photos']['error'][$i] ?? UPLOAD_ERR_NO_FILE;
+            $origName = $_FILES['photos']['name'][$i] ?? ('#' . ($i + 1));
+            if ($errCode === UPLOAD_ERR_OK) {
                 $file = [
-                    'name' => $_FILES['photos']['name'][$i],
+                    'name' => $origName,
                     'type' => $_FILES['photos']['type'][$i],
                     'tmp_name' => $_FILES['photos']['tmp_name'][$i],
-                    'error' => $_FILES['photos']['error'][$i],
+                    'error' => $errCode,
                     'size' => $_FILES['photos']['size'][$i]
                 ];
                 
@@ -1003,8 +1018,10 @@ class ProjectTasksController extends BaseController {
                 if ($photoId) {
                     $uploadedCount++;
                 } else {
-                    $errors[] = $file['name'];
+                    $errors[] = $origName . ' (μη έγκυρη εικόνα ή σφάλμα επεξεργασίας)';
                 }
+            } elseif ($errCode !== UPLOAD_ERR_NO_FILE) {
+                $errors[] = $origName . ' (σφάλμα αποστολής #' . $errCode . ')';
             }
         }
         
@@ -1043,15 +1060,23 @@ class ProjectTasksController extends BaseController {
         require_once 'models/TaskPhoto.php';
         $photoModel = new TaskPhoto();
 
-        // Verify task exists
+        // Verify task exists and belongs to project
         $task = $this->taskModel->getById($taskId);
-        if (!$task || $task['project_id'] != $projectId) {
+        if (!$task || (int)$task['project_id'] !== (int)$projectId) {
             $_SESSION['error'] = 'Η εργασία δεν βρέθηκε';
             $this->redirect('/projects/' . $projectId . '/tasks');
             return;
         }
         
-        if ($photoModel->deletePhoto($photoId)) {
+        // Verify photo belongs to this task (prevents cross-task/project IDOR)
+        $photo = $photoModel->find($photoId);
+        if (!$photo || (int)$photo['task_id'] !== (int)$taskId) {
+            $_SESSION['error'] = 'Η φωτογραφία δεν βρέθηκε';
+            $this->redirect('/projects/' . $projectId . '/tasks/' . $taskId . '/photos');
+            return;
+        }
+
+        if ($photoModel->deletePhoto($photoId, $taskId)) {
             $_SESSION['success'] = 'Η φωτογραφία διαγράφηκε επιτυχώς';
         } else {
             $_SESSION['error'] = 'Αποτυχία διαγραφής φωτογραφίας';
@@ -1081,15 +1106,36 @@ class ProjectTasksController extends BaseController {
             return;
         }
 
+        // Verify task belongs to project
+        $task = $this->taskModel->getById($taskId);
+        if (!$task || (int)$task['project_id'] !== (int)$projectId) {
+            echo json_encode(['success' => false, 'message' => 'Η εργασία δεν βρέθηκε']);
+            return;
+        }
+
         require_once 'models/TaskPhoto.php';
         $photoModel = new TaskPhoto();
 
+        // Verify photo belongs to task (prevents cross-task/project IDOR)
+        $photo = $photoModel->find($photoId);
+        if (!$photo || (int)$photo['task_id'] !== (int)$taskId) {
+            echo json_encode(['success' => false, 'message' => 'Η φωτογραφία δεν βρέθηκε']);
+            return;
+        }
+
+        $allowedTypes = ['before', 'after', 'during', 'issue', 'other'];
+        $photoType = $_POST['photo_type'] ?? null;
+        if ($photoType !== null && !in_array($photoType, $allowedTypes, true)) {
+            echo json_encode(['success' => false, 'message' => 'Μη έγκυρος τύπος φωτογραφίας']);
+            return;
+        }
+
         $data = [
-            'photo_type' => $_POST['photo_type'] ?? null,
-            'caption' => $_POST['caption'] ?? null
+            'photo_type' => $photoType,
+            'caption' => isset($_POST['caption']) ? trim((string)$_POST['caption']) : null
         ];
         
-        if ($photoModel->updatePhoto($photoId, $data)) {
+        if ($photoModel->updatePhoto($photoId, $data, $taskId)) {
             echo json_encode(['success' => true, 'message' => 'Ενημερώθηκε επιτυχώς']);
         } else {
             echo json_encode(['success' => false, 'message' => 'Αποτυχία ενημέρωσης']);
@@ -1398,8 +1444,8 @@ class ProjectTasksController extends BaseController {
 
             $price = isset($item['unit_price']) && $item['unit_price'] !== '' && is_numeric($item['unit_price'])
                 ? (float)$item['unit_price']
-                : 1.0;
-            if ($price < 0) $price = 1.0;
+                : 0.0;
+            if ($price < 0) $price = 0.0;
 
             $unit = MaterialUnits::normalize((string)($item['unit'] ?? 'τεμ'));
             if ($unit === '') $unit = 'τεμ';

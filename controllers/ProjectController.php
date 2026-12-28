@@ -160,7 +160,7 @@ class ProjectController extends BaseController {
                  FROM task_photos tp
                  INNER JOIN project_tasks pt ON tp.task_id = pt.id
                  LEFT JOIN users u ON tp.uploaded_by = u.id
-                 WHERE pt.project_id = ?
+                 WHERE pt.project_id = ? AND pt.deleted_at IS NULL
                  ORDER BY tp.photo_type, tp.created_at DESC",
                 [$project['id']]
             );
@@ -201,7 +201,7 @@ class ProjectController extends BaseController {
                  INNER JOIN task_labor tl ON pt.id = tl.task_id
                  LEFT JOIN users u ON tl.technician_id = u.id
                  LEFT JOIN roles r ON tl.role_id = r.id
-                 WHERE pt.project_id = ? AND pt.deleted_at IS NULL
+                 WHERE pt.project_id = ? AND pt.deleted_at IS NULL AND tl.deleted_at IS NULL
                  ORDER BY 
                     CASE 
                         WHEN pt.task_type = 'single_day' THEN pt.task_date
@@ -593,8 +593,6 @@ class ProjectController extends BaseController {
             'start_date' => !empty($_POST['start_date']) ? $_POST['start_date'] : null,
             'completion_date' => !empty($_POST['completion_date']) ? $_POST['completion_date'] : null,
             'estimated_hours' => !empty($_POST['estimated_hours']) ? (float)$_POST['estimated_hours'] : null,
-            'material_cost' => !empty($_POST['material_cost']) ? (float)$_POST['material_cost'] : 0.00,
-            'labor_cost' => !empty($_POST['labor_cost']) ? (float)$_POST['labor_cost'] : 0.00,
             'notes' => trim($_POST['notes'] ?? ''),
             'priority' => $_POST['priority'] ?? 'medium',
             'updated_at' => date('Y-m-d H:i:s')
@@ -736,16 +734,18 @@ class ProjectController extends BaseController {
             
             // If status is invoiced, set invoiced_at date and calculate costs from tasks
             if ($newStatus === 'invoiced' && empty($project['invoiced_at'])) {
-                // Calculate costs from tasks
+                // Calculate costs from non-deleted tasks using separate subqueries (avoids Cartesian inflation)
                 $costsQuery = "SELECT 
-                                COALESCE(SUM(tl.subtotal), 0) as labor_cost,
-                                COALESCE(SUM(tm.subtotal), 0) as material_cost
-                              FROM project_tasks pt
-                              LEFT JOIN task_labor tl ON pt.id = tl.task_id
-                              LEFT JOIN task_materials tm ON pt.id = tm.task_id
-                              WHERE pt.project_id = ?";
+                                COALESCE((SELECT SUM(tl.subtotal)
+                                          FROM task_labor tl
+                                          INNER JOIN project_tasks pt ON tl.task_id = pt.id
+                                          WHERE pt.project_id = ? AND pt.deleted_at IS NULL AND tl.deleted_at IS NULL), 0) as labor_cost,
+                                COALESCE((SELECT SUM(tm.subtotal)
+                                          FROM task_materials tm
+                                          INNER JOIN project_tasks pt ON tm.task_id = pt.id
+                                          WHERE pt.project_id = ? AND pt.deleted_at IS NULL), 0) as material_cost";
                 
-                $costs = $this->db->fetchOne($costsQuery, [$projectId]);
+                $costs = $this->db->fetchOne($costsQuery, [$projectId, $projectId]);
                 
                 $laborCost = $costs['labor_cost'] ?? 0;
                 $materialCost = $costs['material_cost'] ?? 0;
@@ -948,8 +948,11 @@ class ProjectController extends BaseController {
                 throw new Exception(__('projects.csv_invalid_format'));
             }
             
-            // Read header row
+            // Read header row and strip UTF-8 BOM if present (allows re-importing exported CSVs)
             $headers = fgetcsv($handle);
+            if (is_array($headers) && isset($headers[0]) && is_string($headers[0])) {
+                $headers[0] = preg_replace('/^\xEF\xBB\xBF/', '', $headers[0]);
+            }
             
             $projectModel = new Project();
             $importCount = 0;

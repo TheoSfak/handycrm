@@ -75,17 +75,17 @@ class TaskPhoto extends BaseModel {
         }
         
         // Generate unique filename (always save as JPG for better compression)
-        $extension = strtolower(pathinfo($file['name'], PATHINFO_EXTENSION));
         $filename = 'task_' . $taskId . '_' . time() . '_' . uniqid() . '.jpg';
         
-        // Create upload directory if not exists
-        $uploadDir = __DIR__ . '/../uploads/task_photos/' . date('Y') . '/' . date('m');
+        // Create upload directory if not exists (single date call prevents midnight rollover mismatch)
+        $yearMonth = date('Y') . '/' . date('m');
+        $uploadDir = __DIR__ . '/../uploads/task_photos/' . $yearMonth;
         if (!file_exists($uploadDir)) {
             mkdir($uploadDir, 0755, true);
         }
         
         $filePath = $uploadDir . '/' . $filename;
-        $relativeePath = 'uploads/task_photos/' . date('Y') . '/' . date('m') . '/' . $filename;
+        $relativePath = 'uploads/task_photos/' . $yearMonth . '/' . $filename;
         
         // Resize and optimize image (max 1920x1080, 85% quality)
         if (!$this->resizeImage($file['tmp_name'], $filePath, 1920, 1080, 85)) {
@@ -93,27 +93,38 @@ class TaskPhoto extends BaseModel {
         }
         
         // Get file size after resize
-        $fileSize = filesize($filePath);
+        $fileSize = @filesize($filePath) ?: 0;
         
-        // Save to database
+        // Save to database (re-encoded output is always JPEG)
         $sql = "INSERT INTO {$this->table} 
                 (task_id, filename, original_filename, file_path, file_size, mime_type, 
                  photo_type, caption, uploaded_by) 
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)";
         
-        $stmt = $this->db->execute($sql, [
-            $taskId,
-            $filename,
-            $file['name'],
-            $relativeePath,
-            $fileSize,
-            $file['type'],
-            $type,
-            $caption,
-            $uploadedBy
-        ]);
+        try {
+            $stmt = $this->db->execute($sql, [
+                $taskId,
+                $filename,
+                $file['name'],
+                $relativePath,
+                $fileSize,
+                'image/jpeg',
+                $type,
+                $caption,
+                $uploadedBy
+            ]);
+            if ($stmt) {
+                return $this->db->lastInsertId();
+            }
+        } catch (Exception $e) {
+            error_log('TaskPhoto::uploadPhoto DB error: ' . $e->getMessage());
+        }
         
-        return $stmt ? $this->db->lastInsertId() : false;
+        // Remove orphan file if DB insert failed
+        if (is_file($filePath)) {
+            @unlink($filePath);
+        }
+        return false;
     }
     
     /**
@@ -125,6 +136,31 @@ class TaskPhoto extends BaseModel {
     private function validatePhoto($file) {
         // Check for upload errors
         if ($file['error'] !== UPLOAD_ERR_OK) {
+            return false;
+        }
+
+        // Verify genuine uploaded file
+        if (empty($file['tmp_name']) || !is_uploaded_file($file['tmp_name'])) {
+            return false;
+        }
+
+        // Validate real MIME type via finfo (never trust client-supplied Content-Type)
+        $allowedMimes = ['image/jpeg', 'image/png', 'image/gif', 'image/webp'];
+        if (function_exists('finfo_open')) {
+            $finfo = finfo_open(FILEINFO_MIME_TYPE);
+            $realMime = $finfo ? finfo_file($finfo, $file['tmp_name']) : false;
+            if ($finfo) {
+                finfo_close($finfo);
+            }
+            if (!$realMime || !in_array($realMime, $allowedMimes, true)) {
+                return false;
+            }
+        }
+
+        // Verify image header and allowed IMAGETYPE_*
+        $imageInfo = @getimagesize($file['tmp_name']);
+        $allowedTypes = [IMAGETYPE_JPEG, IMAGETYPE_PNG, IMAGETYPE_GIF, IMAGETYPE_WEBP];
+        if (!$imageInfo || !in_array($imageInfo[2], $allowedTypes, true)) {
             return false;
         }
         
@@ -170,21 +206,33 @@ class TaskPhoto extends BaseModel {
      * @param int $photoId Photo ID
      * @return bool
      */
-    public function deletePhoto($photoId) {
+    public function deletePhoto($photoId, $taskId = null) {
         // Get photo info
         $photo = $this->find($photoId);
         if (!$photo) {
             return false;
         }
-        
-        // Delete file
-        $filePath = __DIR__ . '/../' . $photo['file_path'];
-        if (file_exists($filePath)) {
-            unlink($filePath);
+        if ($taskId !== null && (int)$photo['task_id'] !== (int)$taskId) {
+            return false;
         }
         
-        // Delete from database
-        return $this->delete($photoId);
+        // Delete from database first so a DB failure never leaves broken images
+        $deleted = $taskId !== null
+            ? $this->db->execute("DELETE FROM {$this->table} WHERE id = ? AND task_id = ?", [(int)$photoId, (int)$taskId])
+            : $this->delete($photoId);
+        
+        if (!$deleted) {
+            return false;
+        }
+        
+        // Safely delete physical file only if it resolves inside uploads/task_photos
+        $baseDir = realpath(__DIR__ . '/../uploads/task_photos');
+        $filePath = !empty($photo['file_path']) ? realpath(__DIR__ . '/../' . ltrim($photo['file_path'], '/\\')) : false;
+        if ($baseDir && $filePath && strpos($filePath, $baseDir . DIRECTORY_SEPARATOR) === 0 && is_file($filePath)) {
+            @unlink($filePath);
+        }
+        
+        return true;
     }
     
     /**
@@ -192,15 +240,16 @@ class TaskPhoto extends BaseModel {
      * 
      * @param int $photoId Photo ID
      * @param array $data Data to update (photo_type, caption, sort_order)
+     * @param int|null $taskId Optional task ID for ownership enforcement
      * @return bool
      */
-    public function updatePhoto($photoId, $data) {
+    public function updatePhoto($photoId, $data, $taskId = null) {
         $allowed = ['photo_type', 'caption', 'sort_order'];
         $updates = [];
         $params = [];
         
         foreach ($allowed as $field) {
-            if (isset($data[$field])) {
+            if (array_key_exists($field, $data) && $data[$field] !== null) {
                 $updates[] = "$field = ?";
                 $params[] = $data[$field];
             }
@@ -210,8 +259,12 @@ class TaskPhoto extends BaseModel {
             return false;
         }
         
-        $params[] = $photoId;
+        $params[] = (int)$photoId;
         $sql = "UPDATE {$this->table} SET " . implode(', ', $updates) . " WHERE id = ?";
+        if ($taskId !== null) {
+            $sql .= " AND task_id = ?";
+            $params[] = (int)$taskId;
+        }
         
         $stmt = $this->db->execute($sql, $params);
         return $stmt !== false;
