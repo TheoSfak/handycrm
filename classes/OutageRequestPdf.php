@@ -33,7 +33,7 @@ class OutageRequestPdf {
         $pdf->SetTextColor(...self::NAVY);
         self::line($pdf, 'Αίτηση Διακοπής', 22, 'B');
         $pdf->SetTextColor(...self::BROWN);
-        self::line($pdf, 'Παροχή Μέσης Τάσης · Προς ΔΕΔΔΗΕ Ηρακλείου', 9.5, 'B');
+        self::line($pdf, 'Παροχή Μέσης Τάσης · Προς ΔΕΔΔΗΕ', 9.5, 'B');
 
         $pdf->SetTextColor(17, 24, 39);
         $pdf->Ln(5);

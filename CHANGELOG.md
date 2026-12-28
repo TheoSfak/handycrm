@@ -1,5 +1,9 @@
 # HandyCRM - Change Log
 
+## [1.8.80] - 2026-12-28
+### Changed
+- **Αίτηση Διακοπής, PDF** ([OutageRequestPdf.php](classes/OutageRequestPdf.php)): αφαιρέθηκε η λέξη «Ηρακλείου» από τον υπότιτλο (`Παροχή Μέσης Τάσης · Προς ΔΕΔΔΗΕ`).
+
 ## [1.8.79] - 2026-12-28
 ### Added
 - **Αντιγραφή Αίτησης Διακοπής** ([OutageRequestController.php](controllers/OutageRequestController.php), [index.php](views/outage_requests/index.php), [index.php](index.php)):
